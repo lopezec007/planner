@@ -59,8 +59,8 @@ func TestMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var tables int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema()`).Scan(&tables); err != nil || tables != 11 {
-		t.Fatalf("%d tables in Planner's schema, want 10 and Schema_Migrations (%v)", tables, err)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema()`).Scan(&tables); err != nil || tables != 12 {
+		t.Fatalf("%d tables in Planner's schema, want 11 and Schema_Migrations (%v)", tables, err)
 	}
 	if !strings.HasSuffix(users, "_core.users") {
 		t.Fatalf("Users resolves to %s", users)
@@ -167,6 +167,7 @@ func TestConventions(t *testing.T) {
 	want := map[string]string{
 		"fk_items_owner_id": "a", "fk_items_assignee_id": "a", // work stays, and keeps its people
 		"fk_user_profiles_user_id": "c", "fk_user_prefs_user_id": "c", "fk_scratch_pads_user_id": "c",
+		"fk_user_bookmarks_user_id": "c",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("foreign keys to Users (a = refuse, c = cascade):\n got %v\nwant %v", got, want)

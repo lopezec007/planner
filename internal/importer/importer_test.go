@@ -373,6 +373,12 @@ func TestImport(t *testing.T) {
 		case f.sam:
 			want["filters"] = `{"assignee":"` + strconv.FormatInt(sam, 10) + `","owner":""}`
 		}
+		// The preferences 1.8 did not have come with their defaults.
+		for k, v := range store.PrefDefaults {
+			if _, had := want[k]; !had {
+				want[k] = v
+			}
+		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("prefs of user %d:\n got %v\nwant %v", old, got, want)
 		}

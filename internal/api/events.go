@@ -26,13 +26,15 @@ const (
 	KindUsers    = "users"    // users (and so the account menu)
 	KindSettings = "settings" // app settings
 	KindScratch  = "scratch"  // the scratch pad; Scope says which pane
+	// KindBookmarks is a user's bookmarked views; Scope is "user:<id>".
+	KindBookmarks = "bookmarks"
 )
 
 // Event is the JSON data of one server-sent event.
 type Event struct {
 	Kind string `json:"kind"`
 	// Scope narrows the kind where that helps: for the scratch pad it is
-	// "global" or "user:<id>".
+	// "global" or "user:<id>", for bookmarks "user:<id>".
 	Scope string `json:"scope,omitempty"`
 	// Client is the id of the page that made the change ("" when unknown).
 	Client string `json:"client"`

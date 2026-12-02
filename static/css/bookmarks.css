@@ -1,0 +1,17 @@
+/* styles for the Bookmarks menu (see js/bookmarks.js): Burrow's menu
+   (base.css .menu) in its popover, a row per bookmark whose own buttons
+   (move, update, rename, delete) sit at the end of the row, quiet until the
+   row is pointed at or has the focus. */
+.bookmarks-slot { display: flex; }
+.bookmarks-menu { min-width: 280px; max-width: min(440px, calc(100vw - 16px)); }
+.bookmarks-menu .bm-row { display: flex; align-items: center; min-width: 0; }
+.bookmarks-menu .bm-row:hover, .bookmarks-menu .bm-row:focus-within { background: var(--bg-hover); }
+.bookmarks-menu .bm-apply { flex: 1 1 auto; min-width: 0; padding-right: 6px; }
+.bookmarks-menu .bm-apply:hover { background: transparent; }
+.bookmarks-menu .bm-apply .menu-label { overflow: hidden; text-overflow: ellipsis; }
+.bookmarks-menu .bm-actions { display: flex; flex: 0 0 auto; gap: 1px; padding-right: 6px; opacity: 0.45; }
+.bookmarks-menu .bm-row:hover .bm-actions, .bookmarks-menu .bm-row:focus-within .bm-actions { opacity: 1; }
+.bookmarks-menu .bm-actions button { padding: 4px; border-radius: var(--radius); }
+.bookmarks-menu .bm-actions button:hover:not(:disabled) { background: var(--bg); color: var(--fg); }
+.bookmarks-menu .bm-actions button:disabled { opacity: 0.35; }
+.bookmarks-menu .bm-actions .icon { width: 14px; height: 14px; }

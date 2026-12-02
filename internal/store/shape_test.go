@@ -42,12 +42,22 @@ func TestWireTypesAreVersion1s(t *testing.T) {
 	if len(now) != len(old)+1 || !reflect.DeepEqual(old, now[:len(old)]) || now[len(old)] != (field{"IsVirtual", "is_virtual", "bool"}) {
 		t.Errorf("User changed by more than is_virtual:\n 1.8: %v\n 2.0: %v", old, now)
 	}
-	// The settings and preferences a client may know are the same too.
+	// The settings a client may know are the same too, and so are the
+	// preferences it knew.
 	if !reflect.DeepEqual(legacy.SettingDefaults, SettingDefaults) {
 		t.Error("SettingDefaults changed")
 	}
-	if !reflect.DeepEqual(legacy.PrefDefaults, PrefDefaults) {
-		t.Error("PrefDefaults changed")
+	// Preferences may be added (2.1: history), never changed or taken away.
+	added := map[string]string{"history": "0"}
+	for k, v := range legacy.PrefDefaults {
+		if PrefDefaults[k] != v {
+			t.Errorf("PrefDefaults[%q] changed: %q -> %q", k, v, PrefDefaults[k])
+		}
+	}
+	for k, v := range PrefDefaults {
+		if _, old := legacy.PrefDefaults[k]; !old && added[k] != v {
+			t.Errorf("PrefDefaults[%q] = %q is new and not listed here", k, v)
+		}
 	}
 	// Empty lists are [], not null.
 	s := openTest(t)

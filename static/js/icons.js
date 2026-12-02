@@ -45,6 +45,8 @@ registerIcons({
   ongoing: '<path d="M8 8C6.6 6 5.6 4.9 4.1 4.9a3.1 3.1 0 0 0 0 6.2C5.6 11.1 6.6 10 8 8c1.4-2 2.4-3.1 3.9-3.1a3.1 3.1 0 0 1 0 6.2C10.4 11.1 9.4 10 8 8z" stroke-width="2"/>',
   project: '<path d="M3.5 14.5V2" stroke-width="2"/><path d="M3.5 2.5h9l-2.4 3.3 2.4 3.3h-9z" fill="currentColor" stroke="none"/>',
   grip: '<circle cx="5.5" cy="3.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="10.5" cy="3.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="5.5" cy="8" r="1.3" fill="currentColor" stroke="none"/><circle cx="10.5" cy="8" r="1.3" fill="currentColor" stroke="none"/><circle cx="5.5" cy="12.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="10.5" cy="12.5" r="1.3" fill="currentColor" stroke="none"/>',
+  // Bookmarked views (bookmarks.js): a ribbon bookmark.
+  bookmark: '<path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z"/>',
   // The scratch pad's button: a sheet of notes.
   scratch: '<rect x="2.5" y="1.5" width="11" height="13" rx="1.2"/><path d="M5.5 5.5h5M5.5 8.5h5M5.5 11.5h3"/>',
 });

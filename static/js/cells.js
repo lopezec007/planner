@@ -16,7 +16,9 @@ import { el, toast, contrastText } from './util.js';
 import { pin } from './search.js';
 import { itemTooltip } from './tooltip.js';
 import { formatEffort, effortOptions } from './effort.js';
-import { levelTitle } from './levels.js';
+import { levelTitle, levelDescription, levelValues, LEVEL_NAME } from './levels.js';
+import { popover } from '../_ui/js/widgets.js';
+import { isRetained } from './filters.js';
 
 // ---------------------------------------------------------------- new-row draft
 
@@ -375,14 +377,24 @@ export function levelColor(n, field) {
  *  browsers, letters); navigation and editing keys pass. Text that arrives
  *  another way (paste, drop, IME) is dropped unless it is a whole value in
  *  the field's range. Mouseover shows what the value means when Settings
- *  describes it (levels.js). */
+ *  describes it (levels.js).
+ *
+ *  Clicking the box (or Space, Alt+Down or F4 in it) also opens a dropdown
+ *  of every value, highest first, each with its description from Settings
+ *  beside it, the current one ticked (levelList). The focus stays in the
+ *  box, so the single keys work as before while the list is open (and close
+ *  it), Tab moves on as before, and only the list's own keys change while it
+ *  is open: Up/Down (and Home/End) move the highlight, Enter or Space picks
+ *  it, Escape, Alt+Up, a click elsewhere or the box losing the focus closes
+ *  it. A click on a value picks it. A value cannot be cleared (the box never
+ *  could be), so the list has no empty entry. */
 export function levelControl(item, field, saver) {
   if (item.type !== 'task') return el('div', { class: 'num' });
   const min = field === 'importance' ? -1 : 0;
   const color = isClosed(item.status) ? '' : levelColor(item[field], field);
   const inp = el('input', {
     type: 'number', name: field, min, max: 10, inputmode: 'numeric', class: `cell-input num-input ${color ? 'hl-level' : ''}`,
-    value: item[field] ?? '', 'aria-label': field,
+    value: item[field] ?? '', 'aria-label': field, 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
   });
   if (color) Object.assign(inp.style, { background: color, color: contrastText(color) });
   const meaning = levelTitle(field, item[field]);
@@ -396,8 +408,39 @@ export function levelControl(item, field, saver) {
     if (v == null || v < min || v > 10) { inp.value = committed ?? ''; return; }
     if (v !== committed) { committed = v; saver({ [field]: v }); }
   };
+  const set = (v) => { inp.value = String(v); commit(); };
+
+  let list = null; // the open dropdown (levelList), or null
+  const open = () => {
+    if (list) return;
+    list = levelList(inp, field, committed, {
+      // Picked from the list: the box keeps the focus across the redraw the
+      // save brings (pages/items.js), as the chips do, so that the list can
+      // be used again from the keyboard.
+      pick: (v) => { list?.close(); inp.dataset.levelPicked = '1'; set(v); },
+      closed: () => { list = null; },
+    });
+  };
+  inp.addEventListener('click', () => { reopenPending = false; if (list) list.close(); else open(); });
+  // The table redrawn under an open list (closeLevelList) opens it again
+  // on the new box that takes over the focus.
+  inp.addEventListener('levelreopen', open);
+  inp.addEventListener('blur', () => list?.close());
   inp.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const mod = e.ctrlKey || e.metaKey || e.altKey;
+    if (list) {
+      // The list's own keys; everything else is the box's, as without it.
+      if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); list.close(); return; }
+      if (!mod && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); list.move(e.key === 'ArrowDown' ? 1 : -1); return; }
+      if (!mod && (e.key === 'Home' || e.key === 'End')) { e.preventDefault(); list.move(e.key === 'Home' ? -Infinity : Infinity); return; }
+      if (!mod && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); list.pickActive(); return; }
+      if (e.key === 'Tab') list.close();
+    } else if ((!mod && (e.key === ' ' || e.key === 'F4')) || (e.altKey && e.key === 'ArrowDown')) {
+      e.preventDefault();
+      open();
+      return;
+    }
+    if (mod) return;
     let v = null;
     if (e.key === '~' || e.key === '`') v = 10; // the key left of 1, shifted or not
     else if (e.key === '-' && min < 0) v = -1;
@@ -408,8 +451,9 @@ export function levelControl(item, field, saver) {
       return;
     }
     e.preventDefault();
-    inp.value = String(v);
-    commit();
+    list?.close();
+    delete inp.dataset.levelPicked;
+    set(v);
   });
   // Pasted or dropped text: keep it only when it is a value on its own.
   const whole = min < 0 ? /^(10|-1|[0-9])$/ : /^(10|[0-9])$/;
@@ -418,6 +462,87 @@ export function levelControl(item, field, saver) {
   });
   inp.addEventListener('change', commit);
   return el('div', { class: 'num', title: meaning || null, dataset: { levelField: field } }, inp);
+}
+
+// The urgency / importance dropdown that is open (one at a time), so that a
+// redraw of the table can close it (closeLevelList), and whether a redraw
+// closed one, to open again once the focus is back (reopenLevelList).
+let openLevelList = null;
+let reopenPending = false;
+
+/** Close the urgency / importance dropdown, if one is open: the table is
+ *  about to be drawn again, and the box it hangs from with it. Returns
+ *  whether one was open (reopenLevelList puts it back). */
+export function closeLevelList() {
+  if (openLevelList) reopenPending = true;
+  openLevelList?.();
+}
+
+/** After a redraw that closed a dropdown: open it again on the level box
+ *  that has the focus now (restored by the table or the page), if any. */
+export function reopenLevelList() {
+  const a = document.activeElement;
+  const pending = reopenPending;
+  reopenPending = false;
+  if (pending && a?.classList.contains('num-input')) a.dispatchEvent(new Event('levelreopen'));
+}
+
+/** The dropdown of a level box: every value of the field, highest first,
+ *  with its ramp colour and its description (or "No description"), in
+ *  Burrow's popover. `current` is ticked and highlighted first. The focus
+ *  is never taken from the box: the box's keydown drives the highlight
+ *  (move, pickActive) and a click picks. Returns { close, move(delta),
+ *  pickActive }; `closed` is called however it closes. */
+function levelList(inp, field, current, { pick, closed }) {
+  closeLevelList();
+  const values = levelValues(field).reverse();
+  let active = Math.max(0, values.indexOf(current));
+  const optId = (v) => `level-opt-${field}-${v}`;
+  const listbox = el('div', { class: 'combo-list level-pick', role: 'listbox', id: `level-pick-${field}`, 'aria-label': LEVEL_NAME[field], dataset: { levelPick: field } });
+  const opts = values.map((v, i) => {
+    const color = levelColor(v, field);
+    const text = levelDescription(field, v);
+    const opt = el('div', {
+      class: `combo-opt level-opt${v === current ? ' current' : ''}`, role: 'option', id: optId(v),
+      'aria-selected': v === current ? 'true' : 'false', dataset: { value: String(v) },
+    },
+    el('span', { class: `ramp-sample level-num ${color ? 'hl-level' : 'unset'}`, style: color ? { background: color, color: contrastText(color) } : {} }, String(v)),
+    el('span', { class: `level-text${text ? '' : ' none'}` }, text || 'No description'));
+    opt.addEventListener('click', () => pick(v));
+    opt.addEventListener('pointermove', () => { if (active !== i) { active = i; mark(); } });
+    return opt;
+  });
+  listbox.append(...opts);
+  // Pressing anywhere in the list must not take the focus from the box (it
+  // would close the list before the click could pick).
+  listbox.addEventListener('mousedown', (e) => e.preventDefault());
+  function mark() {
+    opts.forEach((o, i) => o.classList.toggle('active', i === active));
+    inp.setAttribute('aria-activedescendant', optId(values[active]));
+    opts[active].scrollIntoView({ block: 'nearest' });
+  }
+  const close = popover(inp, listbox, {
+    flush: true,
+    onClose: () => {
+      if (openLevelList === close) openLevelList = null;
+      inp.setAttribute('aria-expanded', 'false');
+      inp.removeAttribute('aria-controls');
+      inp.removeAttribute('aria-activedescendant');
+      closed();
+    },
+  });
+  openLevelList = close;
+  inp.setAttribute('aria-expanded', 'true');
+  inp.setAttribute('aria-controls', listbox.id);
+  mark();
+  return {
+    close,
+    move(delta) {
+      active = Math.max(0, Math.min(values.length - 1, Number.isFinite(delta) ? active + delta : (delta < 0 ? 0 : values.length - 1)));
+      mark();
+    },
+    pickActive() { pick(values[active]); },
+  };
 }
 
 /** Effort (tasks): a dropdown of the configured durations plus "—" for
@@ -505,7 +630,9 @@ export function dependencyPanel(item, ctx) {
     panel.append(el('div', { class: 'deps-note' }, 'Save the item to add dependencies.'));
     return panel;
   }
-  const candidates = state.items.filter((it) => it.type !== 'ongoing' && it.id !== item.id);
+  // Items the retention rule hides (closed long ago, History off) are not
+  // offered; a dependency on one already made still shows.
+  const candidates = state.items.filter((it) => it.type !== 'ongoing' && it.id !== item.id && isRetained(it));
   const row = (label, ids, dir) => {
     const line = el('div', { class: 'deps-row', dataset: { deps: dir } }, el('span', { class: 'deps-label' }, label));
     for (const id of ids) {

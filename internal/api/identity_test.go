@@ -269,6 +269,7 @@ func TestOwnThingsOnly(t *testing.T) {
 	reqs := []req{
 		{"GET", "/prefs", nil}, {"PATCH", "/prefs", map[string]string{"view": "matrix"}},
 		{"GET", "/scratch", nil}, {"PUT", "/scratch", map[string]string{"text": "note"}},
+		{"GET", "/bookmarks", nil}, {"PUT", "/bookmarks/order", map[string]any{"ids": []int{}}},
 	}
 	for _, rq := range reqs {
 		if c, body, _ := callAs(t, srv, uid(evan), rq.method, "/api/users/"+uid(evan)+rq.suffix, rq.body); c != 200 {
@@ -294,6 +295,22 @@ func TestOwnThingsOnly(t *testing.T) {
 	}
 	if c, body, _ := callAs(t, srv, uid(sam), "GET", "/api/users/"+uid(sam)+"/scratch", nil); c != 200 || body["text"] != "" || body["updated_at"] != "" {
 		t.Fatalf("Sam's pad: %d %v", c, body)
+	}
+	// One user's bookmark is not another's: not listed, not found.
+	if c, body, _ := callAs(t, srv, uid(evan), "POST", "/api/users/"+uid(evan)+"/bookmarks", map[string]any{"name": "Evan's", "view": map[string]string{}}); c != 201 {
+		t.Fatalf("Evan's bookmark: %d %v", c, body)
+	} else {
+		bid := jsonNum(int64(body["id"].(float64)))
+		if c, _, _ := callAs(t, srv, uid(sam), "PATCH", "/api/users/"+uid(evan)+"/bookmarks/"+bid, map[string]string{"name": "x"}); c != 403 {
+			t.Errorf("Sam renaming Evan's bookmark: %d", c)
+		}
+		if c, _, _ := callAs(t, srv, uid(sam), "DELETE", "/api/users/"+uid(sam)+"/bookmarks/"+bid, nil); c != 404 {
+			t.Errorf("Sam deleting Evan's bookmark under his own id: %d", c)
+		}
+		var list []map[string]any
+		if c := call(t, srv, "GET", "/api/users/"+uid(sam)+"/bookmarks", nil, &list); c != 200 || len(list) != 0 {
+			t.Errorf("Sam's bookmarks: %d %v", c, list)
+		}
 	}
 	// The shared pad and everything else is everyone's.
 	if c, _, _ := callAs(t, srv, uid(sam), "PUT", "/api/scratch", map[string]string{"text": "all"}); c != 200 {

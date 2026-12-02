@@ -44,6 +44,7 @@ import { api } from './api.js';
 import { state, isClosed, isBlocked, dependencyEdges, parseYMD, today, daysFromToday, addDays } from './state.js';
 import { BAR_COLOR_MODES, barColor, barLegend, rowTint, typeChip } from './colors.js';
 import { formatEffort } from './effort.js';
+import { retainedChildren } from './filters.js';
 
 const DAY_MS = 86400000;
 const MAX_PPD = 80;        // max pixels per day
@@ -76,13 +77,14 @@ function daysBetween(a, b) {
 }
 
 /** The dates an item is drawn with: its own, or for an Ongoing/Project row
- *  with a missing one, the span of its tasks (state.childrenOf: every live
- *  task, not only the visible rows). A derived start is clamped to the own
- *  end and vice versa. Returns YMD strings (or null) and which are derived. */
+ *  with a missing one, the span of its tasks (every live task the retention
+ *  rule keeps, filters.js, not only the visible rows). A derived start is
+ *  clamped to the own end and vice versa. Returns YMD strings (or null) and
+ *  which are derived. */
 function effectiveDates(it, kind) {
   const d = { start: it.start_date || null, end: it.end_date || null, derivedStart: false, derivedEnd: false };
   if (kind !== 'parent' || (d.start && d.end)) return d;
-  const kids = state.childrenOf.get(it.id) || [];
+  const kids = retainedChildren(it.id);
   const starts = kids.map((k) => k.start_date).filter(Boolean).sort();
   const ends = kids.map((k) => k.end_date).filter(Boolean).sort();
   if (!d.start) {

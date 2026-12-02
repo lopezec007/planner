@@ -14,7 +14,8 @@
 // An address without a page opens the view shown last (the `view`
 // preference). The addresses of earlier versions still work: #/active,
 // #/backlog, #/ideas and #/all (or #/everything) apply that filter template
-// and show the items, #/users is the Users section of Settings.
+// and show the items, #/users is the Users section of Settings. #/view/<id>
+// applies one of the user's bookmarks (bookmarks.js) and shows its view.
 //
 // The account is whoever is logged in to Burrow (the portal tells the server,
 // the server tells the page: GET api/me). The view, Flat, the table width,
@@ -35,6 +36,7 @@ import { discardNew } from './cells.js';
 import { prefs } from './prefs.js';
 import { startRealtime } from './realtime.js';
 import { initScratch } from './scratch.js';
+import { loadBookmarks, bookmarkById, applyBookmark } from './bookmarks.js';
 import { reload, rerender, isEditing, applySettings, VIEWS } from './core.js';
 
 const VIEW_LABEL = { table: 'Table', timeline: 'Timeline', matrix: 'Matrix' };
@@ -51,6 +53,21 @@ function tick() {
 const lastView = () => (VIEWS.includes(prefs.get('view')) ? prefs.get('view') : 'table');
 
 const routeOf = (hash) => hash.replace(/^#\/?/, '').split('?')[0];
+
+/** A bookmark's address: #/view/<id>. Its id, or null. */
+const bookmarkRoute = (path) => /^view\/(\d+)$/.exec(path)?.[1] ?? null;
+
+/** Apply the bookmark the address names and return the view to show; one
+ *  that is not the user's (deleted, or another's) says so and leaves things
+ *  as they are. */
+function openBookmark(id) {
+  const b = bookmarkById(id);
+  if (!b) {
+    toast('That bookmark is not one of yours, or it has been deleted', { info: true });
+    return lastView();
+  }
+  return applyBookmark(b);
+}
 
 // In-app navigation away from the items (the gear, an old filter address)
 // waits for an edit in progress: the hash is put back and a snack says how to
@@ -73,6 +90,16 @@ window.addEventListener('hashchange', (e) => {
     return;
   }
   discardNew();
+  // A bookmark opened while a view is on screen: applied here, and when it
+  // is of the view on screen that view is drawn again where it stands (as
+  // below); another view is the shell's to show, at its own address.
+  const bookmark = bookmarkRoute(to);
+  if (ready && bookmark != null) {
+    const view = openBookmark(bookmark);
+    history.replaceState(null, '', `#/${view}`);
+    if (view === from) { rerender(); e.stopImmediatePropagation(); }
+    return;
+  }
   // An old filter address (or the bare #/) typed while a view is on screen
   // changes the filters of that view where it stands: the page is not shown
   // anew, so nothing blinks and the scroll position stays.
@@ -135,6 +162,7 @@ startApp({
     const path = raw.split('?')[0];
     if (path === '') return lastView();
     if (path === 'users') return 'settings?section=users';
+    if (bookmarkRoute(path) != null) return openBookmark(bookmarkRoute(path));
     if (Object.prototype.hasOwnProperty.call(LEGACY_FILTER_ROUTES, path)) {
       applyPreset(LEGACY_FILTER_ROUTES[path]);
       persistFilters();
@@ -152,6 +180,12 @@ startApp({
       await prefs.load(null);
     }
     restoreFilters();
+    try {
+      await loadBookmarks(prefs.account);
+    } catch (e) {
+      toast(`Could not load your bookmarks: ${e.message}`);
+      await loadBookmarks(null);
+    }
     applySettings();
     initScratch(user);
     ready = true;

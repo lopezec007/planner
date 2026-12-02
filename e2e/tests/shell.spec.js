@@ -40,7 +40,7 @@ test('the title bar is Burrow\'s: the way home, the tick, the views, the version
 
   // The same stylesheets as every Burrow app, before Planner's own (the server stamps each address with its version).
   const sheets = await page.locator('link[rel="stylesheet"]').evaluateAll((ls) => ls.map((l) => l.getAttribute('href').replace(/\?v=\w+$/, '')));
-  expect(sheets).toEqual(['_ui/css/tokens.css', '_ui/css/base.css', 'css/app.css', 'css/edit.css', 'css/timeline.css', 'css/matrix.css', 'css/settings.css', 'css/search.css', 'css/scratch.css']);
+  expect(sheets).toEqual(['_ui/css/tokens.css', '_ui/css/base.css', 'css/app.css', 'css/edit.css', 'css/timeline.css', 'css/matrix.css', 'css/settings.css', 'css/search.css', 'css/scratch.css', 'css/bookmarks.css']);
   // The shared look is the shared files': Planner sets none of their tokens.
   const fonts = await page.evaluate(() => [getComputedStyle(document.body).fontFamily, getComputedStyle(document.querySelector('.topbar')).position]);
   expect(fonts[0]).toMatch(/Noto Sans|system-ui|sans-serif/);

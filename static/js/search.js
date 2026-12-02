@@ -32,10 +32,19 @@
 // user's own, unless it is the setting's value. A parent row is shown if it matches itself
 // or any of its tasks match, and only matching tasks are shown;
 // `hideEmptyParents` additionally drops parents with no matching tasks. With
-// nothing active the groups pass through unchanged.
+// nothing active the groups pass through unchanged, but for the retention
+// rule (filters.js isRetained), which holds whatever the filters are: while
+// History is off a done or cancelled item closed more than closed_days ago
+// matches nothing, so a "closed within" window longer than that narrows
+// nothing further, and a shorter one narrows (with History on it applies as
+// typed). A parent the rule hides still shows above tasks of its that are
+// shown, as a parent that does not match the filters does.
+//
+// Bookmarks (bookmarks.js) read and set the criteria through
+// filtersValue(), canonicalFilters(), applyFilters() and searchText().
 
 import { state, STATUSES, STATUS_LABEL, isBlocked, isClosed, withinLastDays } from './state.js';
-import { PRESETS, PRESET_ORDER, presetHint, closedDays } from './filters.js';
+import { PRESETS, PRESET_ORDER, presetHint, closedDays, isRetained, historyOn } from './filters.js';
 import { el } from './util.js';
 import { icon } from './icons.js';
 import { prefs } from './prefs.js';
@@ -175,6 +184,42 @@ export function persistFilters() {
   prefs.set('filters', criteriaToPref(criteria));
 }
 
+/** The current criteria as the "filters" preference stores them (JSON). */
+export function filtersValue() {
+  return JSON.stringify(criteriaToPref(criteria));
+}
+
+/** The criteria a "filters" value stands for ('' or junk: the Active
+ *  template). */
+function criteriaOf(value) {
+  if (value) { try { return criteriaFromPref(JSON.parse(value)); } catch {} }
+  return presetsCriteria(['active']);
+}
+
+/** A "filters" value in one spelling, so that two that filter alike compare
+ *  equal: lists in display order, and no number of days where the window
+ *  follows the setting. */
+export function canonicalFilters(value) {
+  const c = criteriaOf(value);
+  return JSON.stringify({
+    types: TYPES.map(([t]) => t).filter((t) => c.types.has(t)), statuses: STATUSES.filter((st) => c.statuses.has(st)),
+    recent_days: c.recentAuto ? 0 : c.recentDays, recent_auto: c.recentAuto, hide_empty_parents: c.hideEmptyParents,
+    owner: c.owner, assignee: c.assignee, blocked: c.blocked, end_after: c.endAfter, end_before: c.endBefore,
+  });
+}
+
+/** The search box's text. */
+export const searchText = () => criteria.text.trim();
+
+/** Replace the criteria with a "filters" value and the search text (a
+ *  bookmark applied); the caller saves the preference. */
+export function applyFilters(value, text) {
+  clearTimeout(debounceTimer);
+  criteria = criteriaOf(value);
+  criteria.text = text || '';
+  pinned.clear();
+}
+
 /** Replace the criteria with the stored preference (the Active template
  *  when none is stored); keeps the search text. Call after prefs.load(). */
 export function restoreFilters() {
@@ -255,23 +300,24 @@ function countLabel(n) {
 }
 
 function applyFilter(groups) {
-  if (!isActive()) {
-    if (countEl) { countEl.textContent = ''; countEl.hidden = true; }
-    return groups;
-  }
+  const active = isActive();
+  if (countEl) { countEl.textContent = ''; countEl.hidden = true; }
+  if (!active && historyOn()) return groups;
+  // The retention rule holds with or without filters (see the head of the file).
+  const keep = (it) => isRetained(it) && (!active || matches(it));
   const out = [];
   let n = 0;
   for (const g of groups) {
     const isPinned = pinned.has(g.parent.id);
-    const parentMatch = matches(g.parent) || isPinned;
-    const tasks = g.tasks.filter((t) => pinned.has(t.id) || matches(t));
-    if (criteria.hideEmptyParents && !tasks.length && !isPinned) continue;
+    const parentMatch = keep(g.parent) || isPinned;
+    const tasks = g.tasks.filter((t) => pinned.has(t.id) || keep(t));
+    if (active && criteria.hideEmptyParents && !tasks.length && !isPinned) continue;
     if (parentMatch || tasks.length) {
       out.push({ parent: g.parent, tasks });
       n += (parentMatch ? 1 : 0) + tasks.length;
     }
   }
-  if (countEl) { countEl.textContent = countLabel(n); countEl.hidden = false; }
+  if (active && countEl) { countEl.textContent = countLabel(n); countEl.hidden = false; }
   return out;
 }
 
@@ -367,7 +413,8 @@ function buildPanel() {
         () => { if (c.statuses.has(s)) c.statuses.delete(s); else c.statuses.add(s); })),
       el('label', { class: 'search-recent' }, 'or closed within',
         el('input', { type: 'number', min: 0, max: 365, value: recentDays(c) || '', placeholder: '0', dataset: { searchKey: 'recentDays' }, 'aria-label': 'Closed within days',
-          title: c.recentAuto ? 'The number of days from Settings ("Keep done and cancelled items for"); it changes when the setting does. Type a number to use your own.' : null,
+          title: c.recentAuto ? 'The number of days from Settings ("Keep done and cancelled items for"); it changes when the setting does. Type a number to use your own.'
+            : historyOn() ? null : `While History is off, nothing closed more than ${closedDays()} days ago shows (Settings: "Keep done and cancelled items for"), whatever this says; a smaller number narrows further.`,
           // A typed number is the user's own, except the setting's value, which goes on following the setting.
           onChange: (e) => { const n = Math.max(0, Number(e.target.value) || 0); c.recentAuto = n > 0 && n === closedDays(); c.recentDays = c.recentAuto ? 0 : n; rerender(); } }),
         'days'),

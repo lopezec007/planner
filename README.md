@@ -77,6 +77,7 @@ the portal's schema `core`, which has the users. Planner's sessions run with
     Settings                 the installation's settings (rows only for what differs from the defaults)
     User_Profiles            what only Planner knows about a user: chip label and assignment key
     User_Prefs               a user's view preferences
+    User_Bookmarks           a user's bookmarked views (named sets of preferences)
     Scratch_Pads             one pad per user, and the shared one (User_ID NULL)
 
 Names follow the suite's conventions (`Capitalized_Snake_Case`, unquoted;
@@ -84,8 +85,8 @@ Names follow the suite's conventions (`Capitalized_Snake_Case`, unquoted;
 flags); `internal/db/migrations/0001_schema.sql` is the commented schema.
 
 **Users are the portal's.** They are added, renamed, recoloured and deleted in
-Burrow. Rows that are only a user's settings (profile, preferences, pad) go
-with the user; work does not: the portal cannot delete a user who owns or is
+Burrow. Rows that are only a user's settings (profile, preferences, bookmarks,
+pad) go with the user; work does not: the portal cannot delete a user who owns or is
 assigned a live item. Deleted items let their people go (who they were is
 kept aside, and comes back on restore if the user still exists).
 
@@ -174,6 +175,43 @@ are the way back to 1.x.
    Active on its own hides Ongoing and Project rows without active tasks;
    Backlog and Ideas (alone or combined with Active) keep every Ongoing row
    so items can be added to them. Filters apply to each item's own status.
+
+   **Old closed items** are left out of every view, whatever the filters
+   (none, Clear, any status, a search): a done or cancelled item closed
+   longer ago than "Keep done and cancelled items for" in Settings (14 days
+   by default; 0 leaves out every closed item) is not in the Table, Flat,
+   the Timeline, the Matrix, the search results, the task counts and
+   effort sums, the Timeline's spans worked out from tasks, or the pickers
+   for dependencies and Move. When it was closed is the last change of its
+   status (its status history). An Ongoing or Project left out that way
+   still shows above any of its tasks that do show; one whose tasks are
+   all left out shows on its own, as an empty parent does (Active and "Hide
+   parents with nothing to show" drop it). Dependencies already recorded
+   on such an item keep showing as keys. The **History** button (the clock
+   beside the Filters button; lit while on) brings them all back, in every
+   view, until it is turned off; it is off to start with and is remembered
+   with your preferences. A number typed into "or closed within" can only
+   narrow the window while History is off; with History on it applies as
+   typed. Active keeps its own window (the setting) either way.
+
+   **Bookmarks** (the bookmark button after History) are views you name
+   and go back to: "Save current view as…" keeps the view (Table, Timeline
+   or Matrix), the filters and the search text, Nested or Flat, the sort
+   (with Blocked / Done last), the hidden columns, the width (Wide, Narrow,
+   Columns and their number), History, and the Timeline's and Matrix's own
+   choices (colouring, labels, dot size, Closed). Choosing one puts all of
+   that back, as if you had set it by hand, so it is also what Planner opens
+   with next time; collapsed parents, open rows, the Timeline's zoom, the
+   Colours menu and the scratch pad stay as they are. The button is lit, and
+   its menu ticks the bookmark, while the view on screen is exactly one of
+   them. In the menu each bookmark has buttons to move it up or down, to
+   update it to the view on screen, to rename it and to delete it. Each has
+   an address, `#/view/<id>` (the menu's entries are links to it), which
+   opens it. Bookmarks are yours alone, kept on the server (at most 50,
+   names up to 60 characters, unique for you whatever the case); a change
+   shows in your other tabs at once. A bookmark whose filters name a user
+   who has since gone is applied as stored filters are (that filter is
+   dropped).
    Click **+ Ongoing** or **+ Project** to add a blank row;
    fill in the title (required) and anything else, then press Enter or the ✓
    button (✕ or Escape discards). A new project or task starts in the
@@ -198,7 +236,13 @@ are the way back to 1.x.
    value: 0 to 9 for themselves, the `~` key (left of 1; Shift is not
    needed) for 10 and, for importance only, - for -1;
    nothing but digits can be typed there. Resting the pointer on a value
-   shows what it means, when Settings describes it. **Effort** is a dropdown of the
+   shows what it means, when Settings describes it. Clicking the field (or
+   Space, Alt+Down or F4 in it) opens a list of every value, highest first,
+   each with its colour and its description from Settings ("No
+   description" where there is none), the current one ticked: click one,
+   or move with Up/Down (Home/End) and press Enter, to set it; Escape or a
+   click elsewhere closes it. The single keys work the same with the list
+   open (and close it), and Tab moves on as always. **Effort** is a dropdown of the
    durations configured in Settings (15m to 64h by default); an Ongoing or
    Project row shows the effort of the open tasks listed beneath it, and a
    badge in the page header, beside Sort, carries the total over every open
@@ -325,9 +369,9 @@ are the way back to 1.x.
    name is at the far right of the title bar); there is no account to pick
    in Planner.
    The view, Flat, the table width, collapsed parents, sort, hidden columns, filters,
-   Timeline and Matrix colouring, the Colours menu, the Matrix labels and
+   History, Timeline and Matrix colouring, the Colours menu, the Matrix labels and
    dot size and the scratch pad layout are saved for you on the server, so they follow you to
-   any browser.
+   any browser, and so are your bookmarks (step 2).
 11. **Live updates**: a change made in another browser (or from the Android
    app) shows up here within a moment, no refresh needed. A page waits
    while you are in the middle of an edit and catches up as soon as you
@@ -351,6 +395,13 @@ server's. A project's status decides under which filter its tasks appear.
 > `Authorization: Bearer`; the API is otherwise the same, except that users
 > can no longer be added, renamed, recoloured or deleted (405) and
 > `GET /api/users` has `is_virtual`. See [API](#api).
+>
+> **2.1:** nothing the app decodes has changed. New and optional for it: the
+> `history` preference, the bookmark routes and the `bookmarks` event kind.
+> The web pages now leave done and cancelled items closed longer ago than
+> `closed_days` out of every view unless `history` is "1" (the API still
+> returns every item, `closed_at` included); the app does that only if it
+> applies the same rule itself.
 
 A phone client lives in [android/](android/): Kotlin and Jetpack Compose,
 built for GrapheneOS first, offline-tolerant, talking to the same API over the
@@ -645,6 +696,7 @@ Layout:
       js/realtime.js      server-sent events: reloads the page when another client changes something
       js/scratch.js       the scratch pad panel (the shared pane and the user's own)
       js/prefs.js         the user's preferences, kept on the server
+      js/bookmarks.js     bookmarked views: the Bookmarks menu, saving and applying them, #/view/<id>
       js/sort.js          column sort: comparator, header-click rule, Sort menu
       js/columns.js       column definitions, widths, hidden columns and the Columns menu
       js/icons.js         inline SVG icons for the toolbar
@@ -652,7 +704,8 @@ Layout:
       js/colors.js        colour-coding: bar/point modes, Ongoing/Project colours, the Colours menu
       js/swatch.js        the colour swatch and palette popover (the Colour box of an expanded Ongoing/Project)
       js/state.js         client cache + local-timezone date helpers
-      js/filters.js       grouping of items and the Active/Backlog/Ideas filter templates
+      js/filters.js       grouping of items, the Active/Backlog/Ideas filter templates, the retention rule
+                          (closed items older than closed_days, unless History)
       js/table.js         hierarchical table renderer, drag reordering, expanded rows
       js/cells.js         inline-editable cells, new-row draft, dependency and attachment panels
       js/timeline.js      Timeline (Gantt) view
@@ -731,13 +784,25 @@ below are under `/planner/`.
     GET    /api/users/{id}/prefs      PATCH /api/users/{id}/prefs {key: value}
                                       (view, narrow, multicol, multicol_count, flat, collapsed, sort, blocked_last, bar_color,
                                        hidden_cols, closed_last, parent_colors, task_colors, point_color, filters,
-                                       matrix_labels, matrix_size, matrix_hide_closed, scratch_open, scratch_width,
-                                       scratch_split, scratch_wrap)
+                                       matrix_labels, matrix_size, matrix_hide_closed, history, scratch_open, scratch_width,
+                                       scratch_split, scratch_wrap); history: "1" shows done and cancelled items
+                                       closed longer ago than closed_days, "0" (the default) leaves them out
     GET    /api/users/{id}/scratch    PUT /api/users/{id}/scratch {text}   the user's scratch pad {text, updated_at}
-                                      prefs and scratch: a session may use only its own id (403); a token any
+    GET    /api/users/{id}/bookmarks  [{id, name, view, sort_order, created_at, updated_at}] in the user's order
+    POST   /api/users/{id}/bookmarks {name, view}   201; view: {key: value} of the preference keys view, flat,
+                                      narrow, multicol, multicol_count, sort, blocked_last, closed_last, hidden_cols,
+                                      filters, history, bar_color, point_color, matrix_labels, matrix_size,
+                                      matrix_hide_closed (each validated as PATCH .../prefs does) and search (text,
+                                      200 characters at most); name 1-60 characters, unique per user whatever the
+                                      case (400); at most 50 bookmarks a user (400)
+    PATCH  /api/users/{id}/bookmarks/{bid} {name?, view?}   rename and/or replace the view
+    DELETE /api/users/{id}/bookmarks/{bid}                   204
+    PUT    /api/users/{id}/bookmarks/order {ids: [...]}      every one of the user's bookmarks, in the new order
+                                      prefs, scratch and bookmarks: a session may use only its own id (403); a
+                                      token any; another user's bookmark id is a 404
     GET    /api/scratch               PUT /api/scratch {text}              the shared scratch pad (1 MiB cap)
-    GET    /api/events                server-sent events: {"kind": items|users|settings|scratch, "scope"?,
-                                      "client", "rev"} after every change; "client" echoes the X-Planner-Client
+    GET    /api/events                server-sent events: {"kind": items|users|settings|scratch|bookmarks, "scope"?,
+                                      "client", "rev"} after every change (bookmarks: scope "user:<id>"); "client" echoes the X-Planner-Client
                                       header of the request that made it, so a page can ignore its own changes.
                                       (Changes made to users in the portal come with no event.)
     GET    /api/items                 all live items, ordered by parent then sort_order
@@ -754,7 +819,8 @@ below are under `/planner/`.
     POST   /api/dependencies {blocker_id, blocked_id}   400 on self/ongoing/cycle
     DELETE /api/dependencies/{blocker}/{blocked}
     GET    /api/settings              PATCH /api/settings {key: value}  (week_start, default_status, effort_options,
-                                      closed_days: 0-365, how long the Active template keeps closed items,
+                                      closed_days: 0-365, how long done and cancelled items stay in view (every
+                                      view, unless the user's history pref is on; also the Active template's window),
                                       color_*, urgency_descriptions and importance_descriptions: JSON objects
                                       {"<value>": "text"}, ...; removing an effort option an open task uses is a 400)
 

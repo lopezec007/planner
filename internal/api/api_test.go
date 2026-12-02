@@ -750,3 +750,75 @@ func TestClosedLastPrefEndpoint(t *testing.T) {
 		t.Fatalf("bad value: %d", c)
 	}
 }
+
+// Bookmarked views: a user's own list, validated as the preferences are,
+// each change announced to the user's other pages.
+func TestBookmarkEndpoints(t *testing.T) {
+	srv := setup(t)
+	u := addUser(t, srv, "Evan")
+	path := "/api/users/" + uid(u) + "/bookmarks"
+	var list []map[string]any
+	if c := call(t, srv, "GET", path, nil, &list); c != 200 || list == nil || len(list) != 0 {
+		t.Fatalf("empty list: %d %v", c, list)
+	}
+	lines, cancel := eventStream(t, srv)
+	defer cancel()
+
+	var b map[string]any
+	view := map[string]string{"view": "matrix", "flat": "1", "history": "1", "search": "gutter"}
+	if c := call(t, srv, "POST", path, map[string]any{"name": " Mine ", "view": view}, &b); c != 201 || b["name"] != "Mine" || b["view"].(map[string]any)["view"] != "matrix" {
+		t.Fatalf("create: %d %v", c, b)
+	}
+	if ev := nextEvent(t, lines); ev.Kind != KindBookmarks || ev.Scope != "user:"+uid(u) {
+		t.Fatalf("event: %+v", ev)
+	}
+	id := jsonNum(int64(b["id"].(float64)))
+	for _, bad := range []any{
+		map[string]any{"name": "x", "view": map[string]string{"view": "list"}},
+		map[string]any{"name": "x", "view": map[string]string{"collapsed": "[]"}},
+		map[string]any{"name": "", "view": view},
+		map[string]any{"view": view},
+		map[string]any{"name": "x"},
+		map[string]any{"name": "mine", "view": view}, // taken, whatever the case
+		`{"name": "x", "view": {"flat": 1}}`,
+		`{"name": "x", "view": {}, "extra": 1}`,
+	} {
+		if c := call(t, srv, "POST", path, bad, nil); c != 400 {
+			t.Errorf("create %v: expected 400, got %d", bad, c)
+		}
+	}
+	if c := call(t, srv, "PATCH", path+"/"+id, map[string]any{"name": "Renamed"}, &b); c != 200 || b["name"] != "Renamed" || b["view"].(map[string]any)["flat"] != "1" {
+		t.Fatalf("rename: %d %v", c, b)
+	}
+	if c := call(t, srv, "PATCH", path+"/"+id, map[string]any{"view": map[string]string{"view": "table"}}, &b); c != 200 || b["name"] != "Renamed" || len(b["view"].(map[string]any)) != 1 {
+		t.Fatalf("new view: %d %v", c, b)
+	}
+	for _, bad := range []any{`{"view": null}`, map[string]any{"view": map[string]string{"sort": "x"}}} {
+		if c := call(t, srv, "PATCH", path+"/"+id, bad, nil); c != 400 {
+			t.Errorf("patch %v: expected 400, got %d", bad, c)
+		}
+	}
+	var second map[string]any
+	call(t, srv, "POST", path, map[string]any{"name": "Second", "view": map[string]string{}}, &second)
+	id2 := jsonNum(int64(second["id"].(float64)))
+	if c := call(t, srv, "PUT", path+"/order", map[string]any{"ids": []string{}}, nil); c != 400 {
+		t.Fatalf("reorder with ids missing: %d", c)
+	}
+	if c := call(t, srv, "PUT", path+"/order", `{"ids": [`+id2+`, `+id+`]}`, &list); c != 200 || len(list) != 2 || jsonNum(int64(list[0]["id"].(float64))) != id2 {
+		t.Fatalf("reorder: %d %v", c, list)
+	}
+	if c := call(t, srv, "DELETE", path+"/"+id, nil, nil); c != 204 {
+		t.Fatalf("delete: %d", c)
+	}
+	for _, p := range []string{path + "/" + id, path + "/x", "/api/users/999/bookmarks/" + id2} {
+		if c := call(t, srv, "PATCH", p, map[string]any{"name": "y"}, nil); c != 404 {
+			t.Errorf("PATCH %s: expected 404, got %d", p, c)
+		}
+		if c := call(t, srv, "DELETE", p, nil, nil); c != 404 {
+			t.Errorf("DELETE %s: expected 404, got %d", p, c)
+		}
+	}
+	if c := call(t, srv, "GET", "/api/users/999/bookmarks", nil, nil); c != 404 {
+		t.Fatalf("no one's: %d", c)
+	}
+}

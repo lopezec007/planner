@@ -44,6 +44,10 @@ var PrefDefaults = map[string]string{
 	// Matrix: leave done and cancelled tasks out of the plot altogether
 	// (they are drawn faintly otherwise).
 	"matrix_hide_closed": "0",
+	// History: show done and cancelled items however long ago they were
+	// closed. Off, an item closed more than closed_days days ago (see
+	// SettingDefaults) is left out of every view, whatever the filters.
+	"history": "0",
 	// The scratch pad panel (see static/js/scratch.js): whether it is open,
 	// its width in px, the height of the global pane as a percentage of the
 	// panel, and whether lines wrap.
@@ -86,7 +90,7 @@ func validPref(k, v string) error {
 		if !oneOf(v, "table", "timeline", "matrix") {
 			return verr("view must be one of table, timeline, matrix")
 		}
-	case "narrow", "multicol", "flat", "blocked_last", "closed_last", "matrix_hide_closed", "scratch_open", "scratch_wrap":
+	case "narrow", "multicol", "flat", "blocked_last", "closed_last", "matrix_hide_closed", "history", "scratch_open", "scratch_wrap":
 		if v != "0" && v != "1" {
 			return verr("%s must be \"0\" or \"1\"", k)
 		}

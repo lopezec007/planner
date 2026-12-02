@@ -32,6 +32,12 @@ const raw = {
   // Per-user preferences (see prefs.js): {key: value}; PATCH returns the full map
   getUserPrefs: (id) => req('GET', `api/users/${id}/prefs`),
   updateUserPrefs: (id, body) => req('PATCH', `api/users/${id}/prefs`, body),
+  // A user's bookmarked views (bookmarks.js): [{id, name, view, sort_order, ...}]
+  listBookmarks: (id) => req('GET', `api/users/${id}/bookmarks`),
+  createBookmark: (id, body) => req('POST', `api/users/${id}/bookmarks`, body),
+  updateBookmark: (id, bid, body) => req('PATCH', `api/users/${id}/bookmarks/${bid}`, body),
+  deleteBookmark: (id, bid) => req('DELETE', `api/users/${id}/bookmarks/${bid}`),
+  reorderBookmarks: (id, ids) => req('PUT', `api/users/${id}/bookmarks/order`, { ids }),
 
   listItems: () => req('GET', 'api/items'),
   getItem: (id) => req('GET', `api/items/${id}`),

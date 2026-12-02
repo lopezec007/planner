@@ -83,7 +83,7 @@ import { el, contrastText, toast } from './util.js';
 import {
   draft, discardNew, commitNew, isDraft, makeSaver,
   titleControl, statusControl, userControl, dateControl, levelControl, blockedControl, effortControl,
-  descriptionControl, dependencyPanel, attachmentsPanel, attachmentBadge, itemPicker,
+  descriptionControl, dependencyPanel, attachmentsPanel, attachmentBadge, itemPicker, closeLevelList, reopenLevelList,
 } from './cells.js';
 import { formatEffort, effortSums } from './effort.js';
 import { SORT_COLUMNS, normalizeSort, compareItems, toggleSort, defaultDir } from './sort.js';
@@ -92,6 +92,7 @@ import { rowTint, typeChip } from './colors.js';
 import { colorSwatch, colorLabel } from './swatch.js';
 import { icon } from './icons.js';
 import { prefs } from './prefs.js';
+import { retainedChildren, isRetained } from './filters.js';
 
 // Several columns: the gap between them (app.css --col-gap), the room each
 // needs beyond the bare minimum of its grid before another column is worth
@@ -170,7 +171,7 @@ function reparentButton(item, ctx) {
   btn.addEventListener('click', () => {
     const picker = itemPicker({
       label: 'Move to', name: 'reparent', placeholder: 'Move to…', className: 'compact',
-      candidates: state.items.filter((p) => p.type !== 'task' && p.id !== item.parent_id),
+      candidates: state.items.filter((p) => p.type !== 'task' && p.id !== item.parent_id && isRetained(p)),
       onCancel: () => picker.replaceWith(btn),
       onPick: async (parent) => {
         try {
@@ -279,12 +280,13 @@ function headerCells(ctx) {
 
 /** A parent's Effort cell: the sum over its tasks listed here that are not
  *  done/cancelled; the tooltip gives the breakdown and, when the filters
- *  hide some tasks, the sum over all of them. Empty when nothing is open. */
+ *  hide some tasks, the sum over all of them (those the retention rule
+ *  hides, filters.js, are left out of both). Empty when nothing is open. */
 function parentEffortCell(item, ctx) {
   const cell = el('div', { class: 'num effort-cell effort-sum' });
   if (isDraft(item)) return cell;
   const shown = effortSums(ctx.groupTasks.get(item.id) || []);
-  const all = effortSums(state.childrenOf.get(item.id) || []);
+  const all = effortSums(retainedChildren(item.id));
   const parts = [];
   if (shown.open) parts.push(`${formatEffort(shown.open)} open`);
   if (shown.closed) parts.push(`${formatEffort(shown.closed)} done or cancelled`);
@@ -332,9 +334,10 @@ function keyCell(item) {
 }
 
 /** How many of a parent's tasks this table shows (opts.groups, after the
- *  filters) and how many it has in all. */
+ *  filters) and how many it has in all (but those the retention rule hides:
+ *  while History is off they are not there to count). */
 function taskCounts(item, ctx) {
-  return { shown: ctx.shown.get(item.id) ?? 0, total: (state.childrenOf.get(item.id) || []).length };
+  return { shown: ctx.shown.get(item.id) ?? 0, total: retainedChildren(item.id).length };
 }
 
 /** The first column: the caret that shows or hides a parent's tasks. Empty
@@ -513,6 +516,7 @@ function orderGroups(groups, sort, blockedLast, closedLast, flat) {
 export function renderTable(container, opts) {
   const { groups, mode = 'full', expanded = new Set(), actions, collapsed = new Set(), flat = false, sort = [], blockedLast = false, closedLast = false, hidden = new Set() } = opts;
   const handle = { rows: [], rerender: () => renderTable(container, opts) };
+  closeLevelList(); // an open urgency/importance dropdown hangs from a box about to go
   const order = orderGroups(groups, sort, blockedLast, closedLast, flat);
   const columns = visibleColumns(mode, flat, hidden);
   // Several columns: only the full table. `fit` is how many the container
@@ -630,6 +634,7 @@ export function renderTable(container, opts) {
   captureFocusActive = !!focus;
   container.replaceChildren(table);
   restoreFocus(container, focus);
+  if (focus) reopenLevelList(); // on the box that took over the focus (else the page restores it and does this)
   watchColumnCount(container, opts, wantCols ? { columns, mode, flat, fit, scale } : null);
   if (opts.onRendered) opts.onRendered(handle);
   return handle;

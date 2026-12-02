@@ -12,16 +12,17 @@ package api
 //	GET /api/me   {"user": {"id", "name", "color", "is_admin"}}: the logged-in user
 //
 // Everyone who can log in can do everything: there are no permissions here,
-// with one exception. What is only a user's own (their preferences and their
-// scratch pad, /api/users/{id}/prefs and /api/users/{id}/scratch) is theirs
-// alone: a session asking for another user's is refused (403).
+// with one exception. What is only a user's own (their preferences, their
+// bookmarked views and their scratch pad, /api/users/{id}/prefs,
+// /api/users/{id}/bookmarks and /api/users/{id}/scratch) is theirs alone: a
+// session asking for another user's is refused (403).
 //
 // An API token stands for a program and not a person: the Android app,
 // which has no browser session, uses one for the whole API (deploy:
 // TOKEN_PATHS="/api/" in the app's registry entry). With a token there is no
 // user: GET /api/me answers 401, the phone goes on choosing its account
-// from GET /api/users, and it may read and write any user's preferences and
-// pad, as every client could before there were logins.
+// from GET /api/users, and it may read and write any user's preferences,
+// bookmarks and pad, as every client could before there were logins.
 //
 // Cross-site requests are the portal's to refuse, and it does, for every
 // app behind it.

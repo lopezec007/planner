@@ -77,6 +77,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/users/{id}", s.usersAreBurrows("PATCH"))
 	mux.HandleFunc("GET /api/users/{id}/prefs", s.getPrefs)
 	mux.HandleFunc("PATCH /api/users/{id}/prefs", s.updatePrefs)
+	mux.HandleFunc("GET /api/users/{id}/bookmarks", s.listBookmarks)
+	mux.HandleFunc("POST /api/users/{id}/bookmarks", s.createBookmark)
+	mux.HandleFunc("PUT /api/users/{id}/bookmarks/order", s.reorderBookmarks)
+	mux.HandleFunc("PATCH /api/users/{id}/bookmarks/{bid}", s.updateBookmark)
+	mux.HandleFunc("DELETE /api/users/{id}/bookmarks/{bid}", s.deleteBookmark)
 
 	mux.HandleFunc("GET /api/items", s.listItems)
 	mux.HandleFunc("POST /api/items", s.createItem)

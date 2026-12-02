@@ -37,9 +37,11 @@ var SettingDefaults = map[string]string{
 	// Status given to new projects and tasks when the filters in effect admit
 	// it (the client falls back to a filter-derived status otherwise).
 	"default_status": StatusTodo,
-	// How many days a done or cancelled item stays in the Active template
-	// after it was closed (0 = not at all). Filters whose "closed within"
-	// window follows this setting carry recent_auto (see validFilters).
+	// How many days a done or cancelled item stays in view after it was
+	// closed (0 = not at all): the client leaves older ones out of every
+	// view unless the user's "history" preference is on, and the Active
+	// template's window is this too. Filters whose "closed within" window
+	// follows this setting carry recent_auto (see validFilters).
 	"closed_days": "14",
 	// The values a task's effort may take, as a JSON array of minutes (see
 	// parseEffortOptions); stored sorted ascending.

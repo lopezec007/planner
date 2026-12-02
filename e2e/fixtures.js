@@ -7,9 +7,10 @@
 // instance on the same database runs as Sam (playwright.config.js).
 //
 // The preferences (view, Flat, sort, filters, the scratch pad's shape...)
-// belong to the user and live on the server, so a test would inherit what
-// the one before it left behind: `test` here puts Evan's back to the
-// defaults before each test.
+// and the bookmarked views belong to the user and live on the server, so a
+// test would inherit what the one before it left behind: `test` here puts
+// Evan's preferences back to the defaults, and deletes his bookmarks,
+// before each test.
 //
 // become(page, 'Sam') makes a page Sam's: from then on everything the page's
 // browser asks Evan's instance for is answered by Sam's instead (the address
@@ -52,7 +53,7 @@ export const PREF_DEFAULTS = {
   view: 'table', narrow: '0', multicol: '0', multicol_count: 'auto', flat: '0', collapsed: '[]', sort: '[]',
   blocked_last: '0', closed_last: '0', bar_color: 'assignee', hidden_cols: '[]', parent_colors: 'custom',
   task_colors: 'type', point_color: 'assignee', filters: '', matrix_labels: 'key', matrix_size: 'effort',
-  matrix_hide_closed: '0', scratch_open: '0', scratch_width: '320', scratch_split: '50', scratch_wrap: '1',
+  matrix_hide_closed: '0', history: '0', scratch_open: '0', scratch_width: '320', scratch_split: '50', scratch_wrap: '1',
 };
 
 /** Users by name: {Evan: {id, name, color, short, hotkey, ...}, Sam: ..., Alex: ...}. */
@@ -67,6 +68,16 @@ export async function resetPrefs(api, patch = {}) {
   const me = (await (await api.get('/api/me')).json()).user;
   const res = await api.patch(`/api/users/${me.id}/prefs`, { data: { ...PREF_DEFAULTS, ...patch } });
   if (!res.ok()) throw new Error(`reset preferences of ${me.name}: ${res.status()} ${await res.text()}`);
+  return me;
+}
+
+/** Delete every bookmark of the user an API speaks for. */
+export async function clearBookmarks(api) {
+  const me = (await (await api.get('/api/me')).json()).user;
+  for (const b of await (await api.get(`/api/users/${me.id}/bookmarks`)).json()) {
+    const res = await api.delete(`/api/users/${me.id}/bookmarks/${b.id}`);
+    if (!res.ok()) throw new Error(`delete bookmark ${b.id} of ${me.name}: ${res.status()}`);
+  }
   return me;
 }
 
@@ -88,8 +99,8 @@ export async function openView(page, name) {
 export const confirm = (page, label = 'Delete') => page.locator('.modal-foot button', { hasText: label }).click();
 
 export const test = base.extend({
-  // Evan's preferences are the defaults when a test starts.
-  cleanPrefs: [async ({ request }, use) => { await resetPrefs(request); await use(); }, { auto: true }],
+  // Evan's preferences are the defaults, and he has no bookmarks, when a test starts.
+  cleanPrefs: [async ({ request }, use) => { await resetPrefs(request); await clearBookmarks(request); await use(); }, { auto: true }],
 });
 
 // Users are the portal's, so Planner's API cannot add one (405): a test that
@@ -115,3 +126,13 @@ export const coreUsers = {
          DELETE FROM core.Users WHERE Name = ${quote(name)}`);
   },
 };
+
+// An item closed long ago: the status history is written where the server
+// would, also with psql.
+
+/** Make an item's closing (the newest entry of its status history, which is
+ *  what closed_at is) `days` days old, as if it had been closed then. */
+export function closedDaysAgo(itemId, days) {
+  sql(`UPDATE planner.Status_History SET Changed_UTC = (now() AT TIME ZONE 'UTC')::timestamp(0) - make_interval(days => ${Number(days)})
+       WHERE ID = (SELECT MAX(ID) FROM planner.Status_History WHERE Item_ID = ${Number(itemId)})`);
+}

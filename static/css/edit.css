@@ -203,3 +203,17 @@
 .attach-badge:hover { color: var(--fg); background: transparent; }
 .attach-count { font-size: 11px; font-weight: 600; }
 .row.closed .attach-badge { opacity: 0.7; }
+
+/* The urgency / importance dropdown (js/cells.js levelList): Burrow's combo
+   list in a popover, each value as Settings shows it (.ramp-sample) with its
+   description beside it, wrapped rather than cut so that a long one is read
+   whole; the current value is ticked as a menu's current entry is. */
+.level-pick { white-space: normal; width: max-content; max-width: min(360px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); }
+.level-pick .level-opt { align-items: flex-start; padding: 3px 10px; }
+.level-pick .level-num { flex: 0 0 auto; min-width: 30px; padding: 1px 5px; font-size: 12px; }
+.level-pick .level-num.unset { color: var(--fg-muted); border-color: var(--border); border-style: dashed; }
+.level-pick .level-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; padding-top: 1px; }
+.level-pick .level-text.none { color: var(--fg-muted); font-style: italic; }
+.level-pick .level-opt.current { font-weight: 650; }
+.level-pick .level-opt.current::after { content: "✓"; flex: 0 0 auto; margin-left: auto; padding-left: 10px; color: var(--accent); }
+.num-input[aria-expanded="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }

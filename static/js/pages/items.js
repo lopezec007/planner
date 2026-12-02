@@ -4,15 +4,16 @@
 //
 // The title bar holds the page's controls: the scratch pad's button, New
 // Ongoing / New Project, expand and collapse, the search box with the filter
-// templates and the Filters panel, the effort total, and the Sort, Columns
-// and Colours menus with the Nested | Flat and Wide | Narrow | Columns
-// choices.
+// templates and the Filters panel, History, Bookmarks, the effort total, and
+// the Sort, Columns and Colours menus with the Nested | Flat and Wide |
+// Narrow | Columns choices.
 //
 // Flat, the table width, collapsed parents, the sort order (and the
-// blocked-last and done-last switches), the filters, the Timeline bar and
-// Matrix point colours and the row colour-coding are the logged-in user's
-// preferences (prefs.js). Open detail rows and the search text are kept in
-// memory only, and survive going from one view to another.
+// blocked-last and done-last switches), the filters, History, the Timeline
+// bar and Matrix point colours and the row colour-coding are the logged-in
+// user's preferences (prefs.js); bookmarks (bookmarks.js) are named sets of
+// most of them. Open detail rows and the search text are kept in memory
+// only, and survive going from one view to another.
 
 import { api } from '../api.js';
 import { state } from '../state.js';
@@ -23,7 +24,7 @@ import { renderMatrix } from '../matrix.js';
 import { renderSearch, newStatus, typeAllowed, captureFocus as captureSearchFocus } from '../search.js';
 import { el, toast } from '../util.js';
 import { confirmDialog } from '../../_ui/js/widgets.js';
-import { beginNew } from '../cells.js';
+import { beginNew, reopenLevelList } from '../cells.js';
 import { prefs } from '../prefs.js';
 import { renderSortMenu, normalizeSort, SORT_COLUMNS } from '../sort.js';
 import { renderColumnsMenu, normalizeHidden } from '../columns.js';
@@ -32,6 +33,8 @@ import { renderColorsMenu } from '../colors.js';
 import { scratchButton } from '../scratch.js';
 import { formatEffort, effortSums } from '../effort.js';
 import { reload, setRenderer } from '../core.js';
+import { closedDays, historyOn } from '../filters.js';
+import { renderBookmarksMenu } from '../bookmarks.js';
 
 // UI state that is not a preference: open detail rows and the search filter
 // function, which survive re-renders and the change from one view to another.
@@ -136,6 +139,21 @@ export function mount(ctx, currentView) {
 
     const searchSlot = el('div', { class: 'search-slot' });
     toolbar.append(searchSlot);
+    // History: done and cancelled items closed longer ago than Settings keeps
+    // them are left out of every view (filters.js isRetained) until this is on.
+    const history = historyOn();
+    const days = closedDays();
+    const old = days === 0 ? 'done and cancelled items' : `done and cancelled items closed more than ${days === 1 ? '1 day' : `${days} days`} ago`;
+    toolbar.append(el('button', {
+      type: 'button', id: 'btn-history', class: history ? 'active' : '', 'aria-pressed': history ? 'true' : 'false', 'aria-label': 'History',
+      title: history
+        ? `History is on: done and cancelled items show however long ago they were closed. Click to leave out ${old}`
+        : `History is off: ${old} are left out (Settings: Keep done and cancelled items for). Click to show them all`,
+      onClick: () => { prefs.set('history', history ? '0' : '1'); render(); },
+    }, icon('clock')));
+    // Bookmarks: named views to go back to (a menu).
+    const bookmarksSlot = el('div', { class: 'bookmarks-slot' });
+    toolbar.append(bookmarksSlot);
     toolbar.append(el('div', { class: 'spacer' }));
 
     // Sort menu: the current column order (headers add to it) and the
@@ -219,6 +237,7 @@ export function mount(ctx, currentView) {
     else renderSearch(searchSlot, { rerender: render }); // re-mount controls into the fresh toolbar
     currentGroups = ui.searchFilter(currentGroups);
     renderEffortTotal(effortSlot, currentGroups);
+    renderBookmarksMenu(bookmarksSlot); // once the filters are in place: it shows which bookmark is in view
 
     // First-run guidance: nothing to show yet.
     const hint = !state.items.length
@@ -235,11 +254,16 @@ export function mount(ctx, currentView) {
       const wrap = el('div', { class: `table-wrap ${width === 'narrow' ? 'constrained' : ''}` });
       // An Owner or Assignee chip that has the focus (reached with Tab, or just
       // set with a user's hotkey) keeps it across the redraw, so the next key
-      // lands in the same cell.
-      const chipFocus = document.activeElement?.classList.contains('chip-pick') ? captureFocus(main) : null;
+      // lands in the same cell; so does an urgency / importance box whose
+      // value was just picked from its dropdown, or whose dropdown is open
+      // (cells.js levelControl: the dropdown opens again on the new box).
+      const active = document.activeElement;
+      const keep = active?.classList.contains('chip-pick') || active?.dataset.levelPicked || active?.getAttribute('aria-expanded') === 'true';
+      const chipFocus = keep ? captureFocus(main) : null;
       main.replaceChildren(...[hint, wrap].filter(Boolean));
       renderTable(wrap, { ...tableOpts, mode: 'full', multicol: width === 'multicol', columnCount });
       restoreFocus(main, chipFocus);
+      reopenLevelList();
     } else {
       const wrap = el('div', { class: 'table-wrap' });
       // The Matrix stays in view while the list scrolls (the Timeline's bars

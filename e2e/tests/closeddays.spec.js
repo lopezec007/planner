@@ -77,7 +77,15 @@ test('a number typed into the Filters panel is kept when the setting changes; th
   await page.reload();
   await openFilters(page);
   await expect(days(page)).toHaveValue('5');
+  // While History is off the setting's window holds whatever was typed (it
+  // can narrow it, never widen it); with History on the typed number applies.
+  await expect(task(page, 'Fix fence post')).toHaveCount(0);
+  await expect(task(page, 'Clean gutters')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#btn-history').click();
   await expect(task(page, 'Fix fence post')).toBeVisible();
+  await page.locator('#btn-history').click();
+  await expect(task(page, 'Fix fence post')).toHaveCount(0);
 
   // Typing the setting's value is the template again, and follows the setting from then on.
   await request.patch('/api/settings', { data: { closed_days: '9' } });

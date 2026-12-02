@@ -106,6 +106,9 @@ func TestDeletingUsers(t *testing.T) {
 	if _, err := s.SetUserScratch(ctx, u.ID, "mine"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.CreateBookmark(ctx, u.ID, "Mine", map[string]string{"view": "matrix"}); err != nil {
+		t.Fatal(err)
+	}
 	p := mustCreate(t, s, TypeProject, Patch{Title: str("p"), OwnerID: i64(u.ID)})
 	tk := mustCreate(t, s, TypeTask, Patch{Title: str("t"), ParentID: i64(p.ID), OwnerID: i64(v.ID), AssigneeID: i64(u.ID)})
 
@@ -130,7 +133,7 @@ func TestDeletingUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(t, s, `DELETE FROM Users WHERE ID = $1`, u.ID)
-	for _, table := range []string{"User_Profiles", "User_Prefs", "Scratch_Pads"} {
+	for _, table := range []string{"User_Profiles", "User_Prefs", "Scratch_Pads", "User_Bookmarks"} {
 		if n := count(t, s, `SELECT COUNT(*) FROM `+table+` WHERE User_ID = $1`, u.ID); n != 0 {
 			t.Fatalf("%s: %d row(s) left behind", table, n)
 		}

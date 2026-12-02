@@ -1,5 +1,5 @@
 // The Settings page's content: general options (week start, default status,
-// how long closed items stay in the Active view, effort options), row
+// how long closed items stay in view, effort options), row
 // colours, highlighting, what the urgency and importance values mean, and
 // the users with their chips (users.js). pages/settings.js mounts it.
 //
@@ -112,11 +112,12 @@ function defaultStatusRow(ctx) {
     el('span', { class: 'settings-help' }, 'Used when the current filters show it; otherwise a new row takes a status the filters show (Backlog under the Backlog template).'));
 }
 
-/** How many days a done or cancelled item stays in the Active view after it
- *  was closed (0 to 365; 0 = it leaves as soon as it is closed). */
+/** How many days a done or cancelled item stays in view after it was
+ *  closed (0 to 365; 0 = it leaves as soon as it is closed): everywhere,
+ *  unless the user's History switch is on, and in the Active template. */
 function closedDaysRow(ctx) {
   const current = closedDays();
-  const inp = el('input', { type: 'number', id: 'setting-closed-days', min: 0, max: 365, step: 1, value: String(current), 'aria-label': 'Days to keep done and cancelled items in the Active view' });
+  const inp = el('input', { type: 'number', id: 'setting-closed-days', min: 0, max: 365, step: 1, value: String(current), 'aria-label': 'Days to keep done and cancelled items in view' });
   inp.addEventListener('change', () => {
     const n = Number(inp.value);
     if (inp.value.trim() === '' || !Number.isInteger(n) || n < 0 || n > 365) {
@@ -130,7 +131,7 @@ function closedDaysRow(ctx) {
     el('label', { for: 'setting-closed-days' }, 'Keep done and cancelled items for'),
     inp,
     el('span', {}, 'days'),
-    el('span', { class: 'settings-help' }, 'How long an item stays in the Active view after it is marked done or cancelled (0: it leaves at once). A number typed into the Filters panel\'s "or closed within" box is kept as it is.'));
+    el('span', { class: 'settings-help' }, 'How long an item stays in view after it is marked done or cancelled (0: it leaves at once), whatever the filters; the History button in the toolbar shows the older ones too. It is also the window of the Active template. A number typed into the Filters panel\'s "or closed within" box is kept as it is, and can only narrow this while History is off.'));
 }
 
 /** Effort options: the durations a task's Effort can be set to, as chips

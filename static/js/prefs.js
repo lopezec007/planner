@@ -11,6 +11,7 @@
 //   prefs.get(key)                 current value (string; defaults applied)
 //   prefs.getJSON(key)             parsed JSON value (defaults applied)
 //   await prefs.set(key, value)    persist one value (string or JSON-able)
+//   await prefs.setMany({key: value})  persist several at once, in one request
 //   prefs.account                  the user they are loaded for, or null
 //
 // Values are strings on the wire, like app settings. Saving never blocks the
@@ -41,6 +42,7 @@ export const PREF_DEFAULTS = {
   matrix_labels: 'key',    // Matrix point labels: key | title
   matrix_size: 'effort',   // Matrix dot size: effort (shows the task's effort) | same (every dot alike)
   matrix_hide_closed: '0', // Matrix: 1 leaves done/cancelled tasks out of the plot (they are drawn faintly otherwise)
+  history: '0',            // 1: done/cancelled items show however long ago they were closed (filters.js isRetained)
   // The scratch pad panel (scratch.js): open, width in px, the global pane's
   // share of the height in percent, and line wrapping.
   scratch_open: '0',
@@ -96,5 +98,22 @@ export const prefs = {
     return api.updateUserPrefs(this.account, { [key]: v })
       .then(() => {})
       .catch((e) => toast(`Could not save your preference: ${e.message}`));
+  },
+
+  /** Set several preferences (a bookmark applied): applied at once, saved
+   *  in the background together. */
+  setMany(values) {
+    const changed = {};
+    for (const [key, value] of Object.entries(values)) {
+      const v = typeof value === 'string' ? value : JSON.stringify(value);
+      if (this.values[key] === v) continue;
+      this.values[key] = v;
+      changed[key] = v;
+    }
+    if (!Object.keys(changed).length) return Promise.resolve();
+    if (this.account == null) { for (const [k, v] of Object.entries(changed)) store.set(LOCAL_PREFIX + k, v); return Promise.resolve(); }
+    return api.updateUserPrefs(this.account, changed)
+      .then(() => {})
+      .catch((e) => toast(`Could not save your preferences: ${e.message}`));
   },
 };

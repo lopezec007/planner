@@ -56,6 +56,7 @@ export function startRealtime(ctx) {
     try { ev = JSON.parse(e.data); } catch { return; }
     emit(ev);
     if (ev.client && ev.client === clientId) return; // our own change; the page already reloaded
+    if (ev.kind === 'bookmarks') return; // a user's bookmarks: bookmarks.js fetches them itself
     schedule();
   });
   // The browser retries on its own; what matters is to catch up afterwards.
