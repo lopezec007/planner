@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // Ongoing and Project keys are chips with a type glyph, so the two kinds of
 // parent are told apart even when both rows carry colours of their own. The
@@ -82,12 +82,12 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await page.keyboard.press('Escape');
     await page.locator('#btn-flat').click();
     await expectChip(tRow().locator('.key.parent-ref .type-chip'), own);
-    await page.locator('button[data-view=matrix]').click();
+    await openView(page, 'matrix');
     const probe = await byTitle(request, 'Order countertops');
     await page.locator(`.matrix-plot .pt[data-key="${probe.key}"]`).hover();
     await expect(page.locator('.item-tip .tip-parent .type-chip')).toHaveCSS('background-color', rgb('#e15759'));
     await page.mouse.move(5, 5);
-    await page.locator('button[data-view=table]').click();
+    await openView(page, 'table');
     await page.locator('#btn-nested').click();
     await page.locator('#btn-colors').click();
     await page.locator('#colors-panel input[name=parent-colors][value=custom]').check();
@@ -108,7 +108,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await expect(page.locator('.row.task .parent-ref .key-text')).toHaveCount(0); // the key column's text class stays its own
 
     // The title-only table beside the Timeline, in Flat and in Nested.
-    await page.locator('button[data-view=timeline]').click();
+    await openView(page, 'timeline');
     await expect(page.locator('.table.flat.title-only')).toBeVisible();
     await expectChip(page.locator('.table.title-only .row.task', { hasText: 'Order countertops' }).locator('.key.parent-ref .type-chip'), project);
     await page.locator('#btn-nested').click();
@@ -126,7 +126,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await expect(ttip.locator('.timeline-tip-parent .type-chip')).toHaveCSS('background-color', rgb(settings.color_project));
     await page.mouse.move(5, 5);
     // ...and the Matrix point tooltip's.
-    await page.locator('button[data-view=matrix]').click();
+    await openView(page, 'matrix');
     await expect(page.locator('.matrix-plot')).toBeVisible();
     await page.locator(`.matrix-plot .pt[data-key="${countertops.key}"]`).hover();
     const tip = page.locator('.item-tip');
@@ -135,7 +135,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await expect(tip.locator('.tip-parent .type-chip[data-type=project] svg.icon-project')).toHaveCount(1);
     await expect(tip.locator('.tip-parent .type-chip')).toHaveCSS('background-color', rgb(settings.color_project));
     await page.mouse.move(5, 5);
-    await page.locator('button[data-view=table]').click();
+    await openView(page, 'table');
 
     // Settings without a Project colour: a neutral outline chip, still with the glyph.
     await request.patch('/api/settings', { data: { color_project: '' } });

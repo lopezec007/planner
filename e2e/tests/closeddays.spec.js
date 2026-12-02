@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, prefsOf, resetPrefs } from '../fixtures.js';
 
 // "Keep done and cancelled items for N days" (Settings, General): how long a
 // closed item stays in the Active view. The Active template follows the
@@ -93,40 +93,23 @@ test('a number typed into the Filters panel is kept when the setting changes; th
 
 test('filters stored before the setting existed (Active with 14 days) follow it', async ({ page, request }) => {
   await request.patch('/api/settings', { data: { closed_days: '0' } });
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('seeded')) return;
-    sessionStorage.setItem('seeded', '1');
-    localStorage.setItem('planner.pref.filters', JSON.stringify({
-      types: [], statuses: ['todo', 'in-progress', 'validating'], recent_days: 14, hide_empty_parents: true,
-      owner: '', assignee: '', blocked: '', end_after: '', end_before: '',
-    }));
-  });
+  await resetPrefs(request, { filters: JSON.stringify({
+    types: [], statuses: ['todo', 'in-progress', 'validating'], recent_days: 14, hide_empty_parents: true,
+    owner: '', assignee: '', blocked: '', end_after: '', end_before: '',
+  }) });
   await page.goto('/#/');
   await expect(task(page, 'Clean gutters')).toBeVisible();
   await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
   await expect(task(page, 'Fix fence post')).toHaveCount(0);
 });
 
-test('an account\'s stored filters carry the flag and are accepted by the server', async ({ browser, request }) => {
-  const users = await (await request.get('/api/users')).json();
-  const sam = users.find((u) => u.name === 'Sam');
-  const ctx = await browser.newContext({
-    baseURL: process.env.PLANNER_E2E_BASE,
-    storageState: { cookies: [], origins: [{ origin: process.env.PLANNER_E2E_BASE, localStorage: [{ name: 'planner.account', value: String(sam.id) }] }] },
-  });
-  const page = await ctx.newPage();
-  const before = (await (await request.get(`/api/users/${sam.id}/prefs`)).json()).filters;
-  try {
-    await page.goto('/#/backlog');
-    await expect(preset(page, 'backlog')).toHaveAttribute('aria-pressed', 'true');
-    await preset(page, 'active').click(); // Active + Backlog
-    await expect.poll(async () => JSON.parse((await (await request.get(`/api/users/${sam.id}/prefs`)).json()).filters || '{}').recent_auto).toBe(true);
-    await expect(page.locator('#toast')).toBeHidden(); // the save was not refused
-    await request.patch('/api/settings', { data: { closed_days: '0' } });
-    await expect(task(page, 'Fix fence post')).toHaveCount(0);
-    await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
-  } finally {
-    await request.patch(`/api/users/${sam.id}/prefs`, { data: { filters: before || '' } });
-    await ctx.close();
-  }
+test('the stored filters carry the flag and are accepted by the server', async ({ page, request }) => {
+  await page.goto('/#/backlog');
+  await expect(preset(page, 'backlog')).toHaveAttribute('aria-pressed', 'true');
+  await preset(page, 'active').click(); // Active + Backlog
+  await expect.poll(async () => JSON.parse((await prefsOf(request)).filters || '{}').recent_auto).toBe(true);
+  await expect(page.locator('#toast')).toBeHidden(); // the save was not refused
+  await request.patch('/api/settings', { data: { closed_days: '0' } });
+  await expect(task(page, 'Fix fence post')).toHaveCount(0);
+  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
 });

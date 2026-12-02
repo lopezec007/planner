@@ -46,12 +46,32 @@ class OpTest {
     }
 
     @Test
-    fun remapsUserIds() {
-        val patch = Op.PatchItem(5, buildJsonObject { put("assignee_id", -2L); put("parent_id", -2L) })
-        val r = patch.remapUser(-2, 9) as Op.PatchItem
-        assertEquals(JsonPrimitive(9L), r.body["assignee_id"])
-        assertEquals(JsonPrimitive(-2L), r.body["parent_id"])
-        assertEquals(Op.PatchUser(9, buildJsonObject { }), Op.PatchUser(-2, buildJsonObject { }).remapUser(-2, 9))
+    fun dropsAUserThatWillNeverExist() {
+        // -2 was created offline by 1.1; users are Burrow's now (SyncEngine discards the create).
+        val patch = Op.PatchItem(5, buildJsonObject { put("assignee_id", -2L); put("owner_id", 3L); put("parent_id", -2L) })
+        val r = patch.withoutUser(-2) as Op.PatchItem
+        assertFalse(r.body.containsKey("assignee_id"))
+        assertEquals(JsonPrimitive(3L), r.body["owner_id"])      // another user: kept
+        assertEquals(JsonPrimitive(-2L), r.body["parent_id"])    // an item id, untouched
+        val create = Op.CreateItem(-7, buildJsonObject { put("title", "x"); put("owner_id", -2L) })
+        assertEquals(buildJsonObject { put("title", "x") }, (create.withoutUser(-2) as Op.CreateItem).body)
+        assertSame(patch, patch.withoutUser(-9))
+        val cleared = Op.PatchItem(5, buildJsonObject { put("owner_id", kotlinx.serialization.json.JsonNull) })
+        assertSame(cleared, cleared.withoutUser(-2))             // clearing an owner is not a reference to anyone
+    }
+
+    @Test
+    fun readsWhatAQueueWrittenBy11Holds() {
+        // The payloads as 1.1 stored them: still decoded, so that they can be discarded.
+        assertEquals(
+            Op.CreateUser(-2, buildJsonObject { put("name", "Amy"); put("color", "#4e79a7") }),
+            Op.decode("""{"kind":"create_user","localId":-2,"body":{"name":"Amy","color":"#4e79a7"}}"""),
+        )
+        assertEquals(
+            Op.PatchUser(1, buildJsonObject { put("name", "Evan L"); put("short", "E") }),
+            Op.decode("""{"kind":"patch_user","id":1,"body":{"name":"Evan L","short":"E"}}"""),
+        )
+        assertEquals(Op.DeleteUser(4), Op.decode("""{"kind":"delete_user","id":4}"""))
     }
 
     @Test
@@ -68,7 +88,7 @@ class OpTest {
     fun scratchOpsAreUntouchedByRemaps() {
         val op = Op.PutScratch("user:-2", "x")
         assertSame(op, op.remapItem(-2, 9))
-        assertSame(op, op.remapUser(-2, 9))  // the scope is fixed when the op is made; users created offline have no pad yet
+        assertSame(op, op.withoutUser(-2))  // the scope is fixed when the op is made
         assertEquals("scratch pad user:-2", op.describe())
     }
 }

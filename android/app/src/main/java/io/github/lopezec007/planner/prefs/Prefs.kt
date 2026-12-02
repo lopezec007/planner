@@ -31,6 +31,7 @@ enum class DotSize(val label: String) { EFFORT("Effort"), SAME("Same") }
 
 data class AppPrefs(
     val serverUrl: String = "",
+    val apiToken: String = "",             // sent as "Authorization: Bearer"; "" for a server that asks for none
     val accountId: Long? = null,
     val view: View = View.LIST,
     val flat: Boolean = false,
@@ -61,6 +62,7 @@ data class AppPrefs(
 class Prefs(private val context: Context) {
     private object K {
         val serverUrl = stringPreferencesKey("server_url")
+        val apiToken = stringPreferencesKey("api_token")
         val accountId = longPreferencesKey("account_id")
         val view = stringPreferencesKey("view")
         val flat = booleanPreferencesKey("flat")
@@ -95,6 +97,7 @@ class Prefs(private val context: Context) {
 
     private fun fromPrefs(p: Preferences) = AppPrefs(
         serverUrl = p[K.serverUrl] ?: "",
+        apiToken = p[K.apiToken] ?: "",
         accountId = p[K.accountId],
         view = View.entries.firstOrNull { it.name == p[K.view] } ?: View.LIST,
         flat = p[K.flat] ?: false,
@@ -116,8 +119,9 @@ class Prefs(private val context: Context) {
         setupDone = p[K.setupDone] ?: false,
     )
 
-    suspend fun setServer(url: String, accountId: Long?) = context.dataStore.edit {
+    suspend fun setServer(url: String, token: String, accountId: Long?) = context.dataStore.edit {
         it[K.serverUrl] = url
+        if (token.isEmpty()) it.remove(K.apiToken) else it[K.apiToken] = token
         if (accountId == null) it.remove(K.accountId) else it[K.accountId] = accountId
         it[K.setupDone] = url.isNotBlank()
     }

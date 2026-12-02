@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // An edit in progress (a new row, an open title/date/description editor) is
 // protected: in-app navigation shows a snack and stays on the page without
@@ -16,22 +16,30 @@ test('in-app navigation while a new row is being edited shows a snack and keeps 
   await page.locator('#btn-settings').click();
   await expect(page.locator('#toast')).toBeVisible();
   await expect(page.locator('#toast')).toContainText('Finish (Enter) or discard (Escape)');
-  await expect(page.locator('h1', { hasText: 'Settings' })).toHaveCount(0);
+  await expect(page.locator('.settings-page')).toHaveCount(0);
   await expect(newRow(page)).toHaveCount(1);
   await expect(newRow(page).locator('.title-input')).toHaveValue('Half-typed');
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/all');
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/table');
 
   // A filter route is refused in the same way (and not applied).
   await page.evaluate(() => { location.hash = '#/ideas'; });
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/all');
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/table');
   await expect(newRow(page).locator('.title-input')).toHaveValue('Half-typed');
   await expect(page.locator('.search-preset[data-preset=ideas]')).toHaveAttribute('aria-pressed', 'false');
+
+  // Going to another view is not leaving the items: the draft comes along.
+  await openView(page, 'timeline');
+  await expect(page.locator('.timeline-canvas')).toBeVisible();
+  await expect(page.locator('#toast')).toBeHidden({ timeout: 10_000 }); // only the earlier snack, fading
+  await expect(newRow(page).locator('.title-input')).toHaveValue('Half-typed');
+  await openView(page, 'table');
+  await expect(newRow(page).locator('.title-input')).toHaveValue('Half-typed');
 
   // Once the draft is discarded, navigation works again.
   await newRow(page).locator('.title-input').press('Escape');
   await expect(newRow(page)).toHaveCount(0);
   await page.locator('#btn-settings').click();
-  await expect(page.locator('h1')).toHaveText('Settings');
+  await expect(page.locator('main.page-settings .settings-page')).toBeVisible();
 });
 
 // Clicking the gear blurs an editor on a saved row, which saves it first (by
@@ -48,7 +56,7 @@ test('an open title or description editor on a saved row blocks navigation too; 
   await expect(gutters.locator('.title-input')).toBeVisible();
   await navigate(page, '#/settings');
   await expect(page.locator('#toast')).toContainText('Finish (Enter) or discard (Escape)');
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/all');
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/table');
   await expect(gutters.locator('.title-input')).toBeVisible();
   await gutters.locator('.title-input').press('Escape');
   await expect(gutters.locator('.title-input')).toHaveCount(0);
@@ -57,7 +65,7 @@ test('an open title or description editor on a saved row blocks navigation too; 
   await gutters.locator('.chip-pick[data-name=owner]').click();
   await expect(gutters.locator('.user-pick[data-name=owner]')).toBeVisible();
   await navigate(page, '#/settings');
-  await expect(page.locator('h1')).toHaveText('Settings');
+  await expect(page.locator('main.page-settings .settings-page')).toBeVisible();
   await navigate(page, '#/all');
   await expect(page.locator('.row.parent').first()).toBeVisible();
 
@@ -68,11 +76,11 @@ test('an open title or description editor on a saved row blocks navigation too; 
   await expect(desc.locator('.desc-textarea')).toBeVisible();
   await navigate(page, '#/settings');
   await expect(page.locator('#toast')).toContainText('Finish (Enter) or discard (Escape)');
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/all');
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/table');
   await expect(desc.locator('.desc-textarea')).toBeVisible();
   await desc.locator('.desc-textarea').press('Escape');
   await page.locator('#btn-settings').click();
-  await expect(page.locator('h1')).toHaveText('Settings');
+  await expect(page.locator('main.page-settings .settings-page')).toBeVisible();
 });
 
 test('leaving the page with a draft asks first', async ({ browser }) => {

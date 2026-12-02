@@ -1,36 +1,83 @@
 #!/usr/bin/env bash
-# Install or upgrade planner as a systemd service on Debian 13.
+# Install or upgrade Planner as a systemd service on Debian 13, behind the
+# Burrow portal.
+#
+# Burrow has to be installed first (from its own checkout: sudo
+# deploy/install.sh there): it does the HTTPS and the logging in, holds the
+# database Planner's tables are a schema of, and supplies the functions
+# this script is made of (/usr/local/lib/burrow/install-lib.sh).
 #
 # Usage (as root):
-#   deploy/install.sh                 # build with the local Go toolchain
-#   deploy/install.sh dist/planner    # install a prebuilt binary (e.g. from `make dist`)
+#   deploy/install.sh                  # build with the local Go toolchain
+#   deploy/install.sh dist/planner     # install a prebuilt binary (e.g. from `make dist`)
 #
-# Idempotent: re-running upgrades the binary and unit, restarts the service,
-# and leaves /etc/planner/planner.env and /var/lib/planner untouched.
+# What it does:
+#   1. creates the system user "planner", and in Burrow's database the role
+#      and schema of the same name (the service logs in over the local socket
+#      by peer authentication, so there is no database password);
+#   2. on a machine that runs Planner 1.x (a SQLite file and a port of its
+#      own): moves it behind Burrow with deploy/migrate-to-burrow.sh, once.
+#      The SQLite file is copied first and left untouched;
+#   3. installs the binary, the systemd unit and /etc/planner/planner.env,
+#      and registers Planner with the portal (/etc/burrow/apps.d);
+#   4. starts the service, which creates or upgrades its schema itself (an
+#      existing one is first dumped to /var/lib/planner/backups).
+#
+# It installs no packages: PostgreSQL and its client tools (pg_dump, for the
+# dump before a schema upgrade) came with Burrow.
+#
+# Idempotent: re-running upgrades the binary and unit and restarts the
+# service; /etc/planner/planner.env and the data are left untouched. If the
+# new binary does not start, the previous one is put back. This is also what
+# Burrow's Updates page runs.
 set -euo pipefail
-
-SVC_USER=planner
-BIN_DST=/usr/local/bin/planner
-UNIT_DST=/etc/systemd/system/planner.service
-ENV_DIR=/etc/planner
-ENV_DST=$ENV_DIR/planner.env
-STATE_DIR=/var/lib/planner
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY_DIR="$REPO_DIR/deploy"
 
-die() { echo "install.sh: $*" >&2; exit 1; }
-log() { echo "==> $*"; }
+LIB=/usr/local/lib/burrow/install-lib.sh
+if [[ ! -r "$LIB" ]]; then
+    echo "install.sh: Burrow is not installed on this machine ($LIB is missing)." >&2
+    echo "Planner runs behind the Burrow portal from 2.0: install that first, from a checkout of the" >&2
+    echo "burrow repository (sudo deploy/install.sh), then run this again. (A Planner 1.x that is" >&2
+    echo "running here has not been touched.)" >&2
+    exit 1
+fi
+# shellcheck source=/dev/null
+. "$LIB"
 
-[[ $EUID -eq 0 ]] || die "must be run as root (try: sudo $0 $*)"
-command -v systemctl >/dev/null || die "systemctl not found; this script targets systemd (Debian 13)"
-[[ -f /etc/debian_version ]] || echo "install.sh: warning: not a Debian system; continuing anyway" >&2
-[[ -f "$DEPLOY_DIR/planner.service" && -f "$DEPLOY_DIR/planner.env.example" ]] \
-    || die "deploy files not found in $DEPLOY_DIR"
+NAME=planner
+SVC_USER=planner
+BIN_DST=/usr/local/bin/planner
+ENV_DIR=/etc/planner
+ENV_DST=$ENV_DIR/planner.env
 
-# --- 1. Obtain the binary -------------------------------------------------
+burrow_require_root "$@"
+burrow_require_burrow
+for f in planner.service planner.env.example planner.conf planner.svg migrate-to-burrow.sh; do
+    [[ -f "$DEPLOY_DIR/$f" ]] || die "deploy files not found in $DEPLOY_DIR (missing $f)"
+done
+case "$REPO_DIR" in
+    *\"*|*$'\n'*) die "this checkout's path ($REPO_DIR) contains a quote or a newline; move it" ;;
+esac
+
+# --- 1. Obtain the binary ---------------------------------------------------
+# First, so a build failure leaves the machine untouched.
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+migrated=0
+# Stopping part-way after a 1.x installation was moved must not pass for
+# "nothing happened": say where things stand.
+finish() {
+    local rc=$?
+    rm -rf "$TMP"
+    if [[ $rc -ne 0 && $migrated == 1 ]]; then
+        echo "install.sh: Planner 1.x HAS been moved behind Burrow (its data is in Burrow's database, its SQLite file untouched)," >&2
+        echo "    but installing 2.0 did not finish: see above. Planner may not be running. Fix the cause and run this" >&2
+        echo "    installer again; it carries on from here. (Going back to 1.x instead: README, Upgrading from 1.x.)" >&2
+    fi
+    exit $rc
+}
+trap finish EXIT
 
 if [[ $# -ge 1 ]]; then
     BIN_SRC=$1
@@ -38,75 +85,91 @@ if [[ $# -ge 1 ]]; then
     [[ -x "$BIN_SRC" ]] || die "prebuilt binary is not executable: $BIN_SRC"
     log "using prebuilt binary $BIN_SRC"
 else
-    # sudo usually resets PATH, so also look where the Go tarball installs to.
-    GO=$(command -v go || true)
-    if [[ -z "$GO" && -x /usr/local/go/bin/go ]]; then GO=/usr/local/go/bin/go; fi
-    [[ -n "$GO" ]] || die "go not found; either install Go or pass a prebuilt binary: $0 dist/planner (build it with 'make dist')"
-    VERSION=$(cd "$REPO_DIR" && git describe --tags --always --dirty 2>/dev/null || echo dev)
-    log "building planner $VERSION with $("$GO" version)"
     BIN_SRC="$TMP/planner"
-    (cd "$REPO_DIR" && CGO_ENABLED=0 "$GO" build -trimpath -ldflags "-s -w -X main.build=$VERSION" -o "$BIN_SRC" .)
+    burrow_build "$REPO_DIR" "$NAME" "$BIN_SRC"
 fi
-
 "$BIN_SRC" -version >/dev/null || die "$BIN_SRC does not run on this machine"
 
-# --- 2. System user ---------------------------------------------------------
-if getent passwd "$SVC_USER" >/dev/null; then
-    log "system user $SVC_USER already exists"
-else
-    log "creating system user $SVC_USER"
-    useradd --system --user-group --home-dir "$STATE_DIR" --no-create-home \
-        --shell /usr/sbin/nologin --comment "planner service" "$SVC_USER"
+# The binary that is installed now, if it is Planner 1.x: it cannot run
+# under the new unit, so it is not what to fall back on (see 4).
+was_1x=0
+if [[ -x "$BIN_DST" && "$("$BIN_DST" -version 2>/dev/null || true)" == "planner 1."* ]]; then was_1x=1; fi
+
+# --- 2. System user, database role and schema --------------------------------
+# (A machine that ran Planner 1.x has the user already, with /var/lib/planner
+# as its home; that is left as it is.)
+burrow_system_user "$SVC_USER" "planner service"
+burrow_db_schema "$NAME"
+
+# --- 3. A Planner 1.x installation moves in ---------------------------------
+# Its SQLite file's data into the schema just made, its users into Burrow's,
+# its configuration into the new shape. Done once: afterwards there is
+# nothing left for --check to find.
+# (Status 3: the SQLite file and the schema could both be the data in use.
+# The script has said so and how to choose; nothing is installed until then.)
+rc=0
+"$DEPLOY_DIR/migrate-to-burrow.sh" --check || rc=$?
+case $rc in
+    0)  log "this machine has a Planner 1.x installation: moving it behind Burrow"
+        "$DEPLOY_DIR/migrate-to-burrow.sh" --binary "$BIN_SRC"
+        migrated=1 ;;
+    1)  ;;
+    *)  die "Planner 2 was not installed, and what was running is still running (see above)" ;;
+esac
+
+# --- 4. Binary ---------------------------------------------------------------
+burrow_install_binary "$BIN_SRC" "$BIN_DST"
+# The binary from before, when it is 1.x, cannot run under the new unit and
+# configuration, so it is not what to fall back on if 2.0 does not start.
+# It is kept, under another name.
+if [[ $was_1x == 1 && -f "$BIN_DST.prev" ]]; then
+    mv -f "$BIN_DST.prev" "$BIN_DST.pre-burrow"
+    log "kept the Planner 1.x binary as $BIN_DST.pre-burrow"
 fi
 
-# --- 3. Binary ---------------------------------------------------------------
-# Copy then rename so a running service is never left with a half-written
-# or "text file busy" binary.
-log "installing binary to $BIN_DST ($("$BIN_SRC" -version))"
-install -m 0755 "$BIN_SRC" "$BIN_DST.tmp"
-mv -f "$BIN_DST.tmp" "$BIN_DST"
+# --- 5. Unit and environment file --------------------------------------------
+# Planner 1.x's unit may be running still (a 1.x whose data was moved
+# earlier and that was then gone back to): burrow_restart below stops it
+# when it starts the new one.
+burrow_install_unit "$DEPLOY_DIR/planner.service"
+burrow_install_env "$DEPLOY_DIR/planner.env.example" "$ENV_DST" "$SVC_USER"
 
-# --- 4. Unit and environment file -------------------------------------------
-log "installing unit to $UNIT_DST"
-install -m 0644 "$DEPLOY_DIR/planner.service" "$UNIT_DST"
+# --- 6. The portal's registry --------------------------------------------------
+# REPO is this checkout: what Burrow's Updates page fetches and installs.
+conf=$(<"$DEPLOY_DIR/planner.conf")
+printf '%s\n' "${conf//@REPO@/"$REPO_DIR"}" >"$TMP/planner.conf"
+burrow_register_app "$TMP/planner.conf" "$DEPLOY_DIR/planner.svg"
 
-install -d -m 0755 "$ENV_DIR"
-install -m 0644 "$DEPLOY_DIR/planner.env.example" "$ENV_DIR/planner.env.example"
-if [[ -f "$ENV_DST" ]]; then
-    log "keeping existing $ENV_DST"
-else
-    log "creating $ENV_DST from example"
-    install -m 0644 "$DEPLOY_DIR/planner.env.example" "$ENV_DST"
-fi
+# --- 7. Service --------------------------------------------------------------
+burrow_restart planner.service "$BIN_DST"
 
-# --- 5. Service --------------------------------------------------------------
-log "reloading systemd and (re)starting planner"
-systemctl daemon-reload
-systemctl enable planner.service >/dev/null
-# restart also starts a stopped service, and picks up a replaced binary.
-systemctl restart planner.service
-
-# Give it a moment to fail if it is going to (bad address, unreadable db...).
-sleep 1
-if ! systemctl is-active --quiet planner.service; then
-    echo "install.sh: planner.service is not running; recent log:" >&2
-    journalctl -u planner.service -n 20 --no-pager >&2 || true
-    exit 1
-fi
-
-# --- 6. Report ---------------------------------------------------------------
-addr=$(grep -E '^[[:space:]]*PLANNER_ADDR=' "$ENV_DST" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"'"'" || true)
-addr=${addr:-0.0.0.0:8080}
-host=${addr%:*}
-port=${addr##*:}
+# --- 8. Report ---------------------------------------------------------------
+sock=$(burrow_env_get "$ENV_DST" PLANNER_ADDR)
+sock=${sock:-unix:/run/planner/planner.sock}
+portal=$(burrow_env_get /etc/burrow/burrow.env BURROW_ADDR)
+portal=${portal:-0.0.0.0:443}
+host=${portal%:*}
+port=${portal##*:}
 if [[ -z "$host" || "$host" == "0.0.0.0" || "$host" == "[::]" || "$host" == "::" ]]; then
     host=$(hostname -I 2>/dev/null | awk '{print $1}')
     host=${host:-$(hostname)}
 fi
+url="https://$host"
+[[ "$port" == 443 ]] || url="$url:$port"
 
 echo
-echo "$("$BIN_DST" -version) is running."
-echo "  URL:       http://$host:$port/"
+echo "$("$BIN_DST" -version) is running, behind Burrow."
+echo "  URL:       $url/planner/   (or the portal's name, if it has one: Planner is on its launcher)"
+echo "  Listening: $sock   (the portal's alone; no port of its own)"
+echo "  Login:     at the portal, with Burrow's users: everyone who can log in sees and edits everything."
+echo "  Android:   server address $url/planner (the portal's name, if it has one), with an API token for"
+echo "             app \"planner\" from the portal's API tokens page; app version 1.2 or later."
 echo "  Config:    $ENV_DST   (edit, then: systemctl restart planner)"
-echo "  Database:  $STATE_DIR/planner.db"
+echo "  Database:  schema \"planner\" of PostgreSQL database \"$BURROW_DB\"   (sudo -u planner psql $BURROW_DB)"
+echo "  Backup:    sudo -u postgres pg_dump -Fc $BURROW_DB > burrow-\$(date +%F).dump   (the portal and every app)"
+echo "             (an upgrade that changes Planner's schema first dumps it to /var/lib/planner/backups)"
 echo "  Logs:      journalctl -u planner -f"
+if [[ $migrated == 1 ]]; then
+    echo "  Moved:     this was a Planner 1.x installation; what changes for the people using it, and for"
+    echo "             the Android app, is listed above, after the migration's own output."
+fi

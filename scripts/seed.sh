@@ -1,17 +1,60 @@
 #!/usr/bin/env bash
-# Seed a running planner instance with sample data for development / UAT.
-# Usage: scripts/seed.sh [http://localhost:8080]
+# Seed Planner with sample data for development, UAT and the end-to-end tests.
+#
+#   scripts/seed.sh [http://127.0.0.1:8080]     a running instance
+#   scripts/seed.sh --db DATABASE_URL [BINARY]  a database: starts BINARY (./planner) on a
+#                                               private socket for the time it takes
+#
+# The users are not made here: they are the portal's. The work is given to
+# Evan, Sam and Alex, who must exist (`go run ./cmd/devtool users DATABASE_URL
+# Evan Sam Alex` adds them to a scratch database; `make demo` does all of it).
+#
+# A running instance must let the requests in: one started with -dev-user
+# does, and so does the portal with an API token in PLANNER_TOKEN
+# (scripts/seed.sh https://burrow.example.com/planner).
 set -euo pipefail
-BASE="${1:-http://localhost:8080}"
-post() { curl -sS -f -X POST -H 'Content-Type: application/json' "$BASE$1" -d "$2"; }
-patch() { curl -sS -f -X PATCH -H 'Content-Type: application/json' "$BASE$1" -d "$2" >/dev/null; }
+
+CURL=(curl -sS -f)
+if [[ "${1:-}" == "--db" ]]; then
+  DSN="${2:?usage: scripts/seed.sh --db DATABASE_URL [BINARY]}"
+  BIN="${3:-./planner}"
+  DIR=$(mktemp -d)
+  "$BIN" -addr "unix:$DIR/planner.sock" -db "$DSN" -backup-dir off -dev-user Evan 2>"$DIR/log" &
+  PID=$!
+  trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; rm -rf "$DIR"' EXIT
+  CURL+=(--unix-socket "$DIR/planner.sock")
+  BASE="http://planner"
+  for _ in $(seq 100); do
+    [[ -S "$DIR/planner.sock" ]] && "${CURL[@]}" -o /dev/null "$BASE/api/version" 2>/dev/null && break
+    kill -0 "$PID" 2>/dev/null || { cat "$DIR/log" >&2; exit 1; }
+    sleep 0.1
+  done
+else
+  BASE="${1:-http://127.0.0.1:8080}"
+  BASE="${BASE%/}"
+fi
+[[ -n "${PLANNER_TOKEN:-}" ]] && CURL+=(-H "Authorization: Bearer $PLANNER_TOKEN")
+
+post() { "${CURL[@]}" -X POST -H 'Content-Type: application/json' "$BASE$1" -d "$2"; }
+patch() { "${CURL[@]}" -X PATCH -H 'Content-Type: application/json' "$BASE$1" -d "$2" >/dev/null; }
 id() { python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])'; }
 today() { python3 -c "import datetime; print((datetime.date.today()+datetime.timedelta(days=$1)).isoformat())"; }
 
-EVAN=$(post /api/users '{"name":"Evan"}' | id)
-SAM=$(post /api/users '{"name":"Sam"}' | id)
-ALEX=$(post /api/users '{"name":"Alex"}' | id)
-
+USERS=$("${CURL[@]}" "$BASE/api/users")
+user() {
+  python3 -c '
+import sys, json
+name = sys.argv[1]
+for u in json.loads(sys.argv[2]):
+    if u["name"] == name:
+        print(u["id"]); break
+else:
+    sys.exit("seed.sh: there is no user %s (add the users first: go run ./cmd/devtool users DATABASE_URL Evan Sam Alex)" % name)
+' "$1" "$USERS"
+}
+EVAN=$(user Evan)
+SAM=$(user Sam)
+ALEX=$(user Alex)
 MAINT=$(post /api/items "{\"type\":\"ongoing\",\"title\":\"Maintenance\",\"owner_id\":$EVAN,\"description\":\"Recurring **house and yard** upkeep.\\n\\n- gutters\\n- HVAC filters\"}" | id)
 FIN=$(post /api/items "{\"type\":\"ongoing\",\"title\":\"Finance\",\"owner_id\":$SAM,\"assignee_id\":$SAM}" | id)
 
@@ -41,7 +84,7 @@ post /api/items "{\"type\":\"task\",\"parent_id\":$SOLAR,\"title\":\"Get quotes\
 post /api/items "{\"type\":\"task\",\"parent_id\":$SHED,\"title\":\"Buy paint\",\"status\":\"done\",\"urgency\":5,\"importance\":5}" >/dev/null
 
 # Dependencies (blocker -> blocked).
-dep() { curl -sS -f -X POST -H 'Content-Type: application/json' "$BASE/api/dependencies" -d "{\"blocker_id\":$1,\"blocked_id\":$2}"; }
+dep() { "${CURL[@]}" -X POST -H 'Content-Type: application/json' "$BASE/api/dependencies" -d "{\"blocker_id\":$1,\"blocked_id\":$2}"; }
 dep $COUNTER $ELEC     # countertops before electrical
 dep $ELEC $PAINT       # electrical before painting
 dep $BUDGET $INSUR     # review budget before paying insurance (open -> Pay insurance stays blocked)

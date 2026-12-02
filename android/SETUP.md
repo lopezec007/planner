@@ -101,6 +101,35 @@ not the repository root.
   F-Droid), pointed at this repository's GitHub releases.
 - WireGuard: https://www.wireguard.com/install/
 
+### Pointing the app at the server (1.2 and Planner 2.0)
+
+Planner 2.0 is behind the Burrow portal, so the app needs the portal's
+address with the planner's path, and an API token:
+
+1. In a browser, log in to Burrow as an admin, open **API tokens**, and make
+   one for the app **planner** (name it after the phone). The token is shown
+   once: copy it. (Doing this in the phone's own browser saves typing it.)
+2. In the app (first start, or Settings → Server → Change…):
+   - **Server address**: `https://<the portal's name>/planner`, with the port
+     when the portal is not on 443, e.g. `https://burrow.example.com:8443/planner`.
+     Type the `https://`; the portal needs a certificate browsers trust
+     (Burrow's `deploy/setup-cert.sh`), not its self-signed one.
+   - **API token**: paste it.
+3. Connect, pick who you are, Finish.
+
+"The server refused the API token" means the token is not one of Burrow's
+for the app planner (mistyped, deleted, or made for another app), or that the
+address lacks the `/planner` path. Nothing queued on the phone is lost while
+that is so; it is sent once the token is right.
+
+Coming from 1.1: the address changes (it was `host:8080`), which makes the
+app start from a fresh copy of the server's data, so sync the phone against
+the old server before moving the server to 2.0. Users are no longer added,
+renamed, recoloured or deleted in the app: that is on Burrow's Users page.
+The chip label can still be changed (Settings → Users → tap one).
+
+A Planner 1.x server still works: its address as before, the token blank.
+
 ## Check
 
     java -version          # 21

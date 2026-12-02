@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 
 // Local-date helper matching the seed script's `today N` (server and browser share a clock here).
 function ymd(offset) {

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 
 // Adding a dependency: the "+" opens a search box that lists the items whose
 // key or title contains what is typed (any part of it, every word), as it is

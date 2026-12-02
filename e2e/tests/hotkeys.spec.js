@@ -1,10 +1,10 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 
 // Users can be given a letter key in Settings; pressing it in an Owner or
 // Assignee cell (the chip focused, or its picker open) sets that user, and
 // Backspace or Delete clears the cell. Seed: Evan, Sam and Alex, no keys.
 
-const userRow = (page, name) => page.locator('.user-row:not(.header)', { has: page.locator(`.user-name[value="${name}"]`) });
+const userRow = (page, name) => page.locator(`.user-row[data-name="${name}"]`);
 const users = async (request) => (await request.get('/api/users')).json();
 const byTitle = async (request, title) => (await (await request.get('/api/items')).json()).find((i) => i.title === title);
 const setKeys = async (request, keys) => {
@@ -16,7 +16,7 @@ test.afterEach(async ({ request }) => { await setKeys(request, {}); });
 
 test('a user is given a letter key in Settings; a letter in use or a non-letter is refused', async ({ page, request }) => {
   await page.goto('/#/settings');
-  await expect(page.locator('.user-row.header')).toContainText('Key');
+  await expect(page.locator('.user-table .row.header')).toContainText('Key');
   for (const name of ['Alex', 'Evan', 'Sam']) await expect(userRow(page, name).locator('.user-hotkey')).toHaveValue('');
 
   // Typed lower-case, shown upper-case, stored lower-case; Enter saves.
@@ -28,7 +28,7 @@ test('a user is given a letter key in Settings; a letter in use or a non-letter 
 
   // Leaving the field saves too.
   await userRow(page, 'Sam').locator('.user-hotkey').fill('S');
-  await page.locator('#new-user-name').click();
+  await userRow(page, 'Alex').locator('.user-short').click();
   await expect.poll(async () => (await users(request)).find((u) => u.name === 'Sam').hotkey).toBe('s');
 
   // A letter another user has is refused with the server's message, whatever the case.

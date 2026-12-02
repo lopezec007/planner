@@ -1,4 +1,4 @@
-# systemd unit for the planner task planner.
+# systemd unit for Planner (task planning), an app behind the Burrow portal.
 # Installed by deploy/install.sh to /etc/systemd/system/planner.service.
 #
 # Configuration lives in /etc/planner/planner.env (see planner.env.example);
@@ -7,34 +7,57 @@
 
 [Unit]
 Description=Planner task planner
-After=network-online.target
-Wants=network-online.target
+# The portal is the only way in, but Planner runs without it: Wants, not
+# Requires, so a restart of the portal (an update, a newly registered app)
+# leaves Planner running.
+After=network-online.target postgresql.service burrow.service
+Wants=network-online.target postgresql.service burrow.service
 
 [Service]
 Type=simple
 User=planner
 Group=planner
 
-# Defaults; values in the EnvironmentFile override these.
-Environment=PLANNER_ADDR=0.0.0.0:8080
-Environment=PLANNER_DB=/var/lib/planner/planner.db
+# Defaults; values in the EnvironmentFile override these. Planner listens
+# on a unix socket, not a port: the portal does the HTTPS and the logging in
+# and passes each request on, saying who is asking. The database URL
+# connects over PostgreSQL's local socket as the role named like the service
+# user (peer authentication: no password anywhere), to Burrow's database, in
+# which Planner's tables are the schema "planner".
+Environment=PLANNER_ADDR=unix:/run/planner/planner.sock
+Environment=PLANNER_DATABASE_URL=postgres:///burrow?host=/var/run/postgresql
+Environment=PLANNER_SCHEMA=planner
 EnvironmentFile=-/etc/planner/planner.env
 
 ExecStart=/usr/local/bin/planner
 
-# /var/lib/planner is created and chowned to planner:planner by systemd and
-# stays writable despite ProtectSystem=strict. The SQLite file plus its -wal
-# and -shm companions live there.
-StateDirectory=planner
-StateDirectoryMode=0750
-WorkingDirectory=/var/lib/planner
+# The socket's directory: /run/planner, made when the service starts and
+# removed when it stops. Only the service's user and group can enter it, and
+# the socket in it is for them alone too. The portal's user (burrow) is a
+# member of the group planner (deploy/install.sh adds it), so the portal,
+# and nothing else on the machine, can connect: that is what makes its word
+# on who is asking good.
+RuntimeDirectory=planner
+RuntimeDirectoryMode=0750
+
+# All data lives in PostgreSQL, attachments included; the one thing the
+# service writes to disk is a dump of its schema before an upgrade migrates
+# it, kept in /var/lib/planner/backups (in the state directory below). On a
+# machine that ran Planner 1.x, its SQLite file is in that directory too,
+# left where it was: 2.0 does not open it.
+WorkingDirectory=/
 UMask=0077
+StateDirectory=planner
+StateDirectoryMode=0700
 
 Restart=on-failure
 RestartSec=2s
 
-# Hardening. The service needs nothing beyond: listen on a TCP port, read its
-# own binary, and read/write the state directory.
+# Hardening. The service needs nothing beyond: listen on its unix socket,
+# talk to PostgreSQL over its unix socket, read its own binary and pg_dump,
+# and write its state and runtime directories. It listens on no network port
+# and makes no outbound connections (AF_INET stays allowed for a database on
+# another host, should PLANNER_DATABASE_URL ever point at one).
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -48,20 +71,15 @@ ProtectClock=true
 ProtectHostname=true
 ProtectProc=invisible
 ProcSubset=pid
-RestrictAddressFamilies=AF_INET AF_INET6
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=true
 RestrictRealtime=true
 RestrictSUIDSGID=true
 LockPersonality=true
-MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 CapabilityBoundingSet=
-# To listen on a privileged port (e.g. PLANNER_ADDR=0.0.0.0:80) replace the
-# line above with:
-#   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-#   AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=multi-user.target

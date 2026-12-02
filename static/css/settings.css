@@ -1,17 +1,25 @@
-/* styles for the Settings page (see js/settings.js) */
-.settings-section { margin: 0 0 28px; max-width: 1100px; }
-.settings-section h2 { font-size: 15px; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+/* styles for the Settings page (see js/settings.js, js/users.js): Burrow's
+   sections, hints, tables and chips (base.css), with the rows of controls
+   that are Planner's own. */
+/* The page starts with a heading, not a pinned header band: it clears the
+   strip under the title bar itself (base.css main::before). */
+.settings-page { padding-top: calc(1px + var(--gap-overlap)); max-width: 1100px; }
+.settings-page .hint { max-width: 860px; line-height: 1.45; }
+/* A section opened by its address (#/settings?section=users) stops under the title bar. */
+.settings-section { scroll-margin-top: calc(var(--topbar-h, 48px) + var(--page-gap)); }
 .settings-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
 .settings-row > label { min-width: 150px; font-weight: 500; }
 .settings-row input[type="color"] { width: 44px; height: 28px; padding: 2px; }
-.settings-hex { font-family: var(--mono); font-size: 12px; color: var(--fg-muted); min-width: 60px; }
+.settings-hex { font-family: var(--mono); font-size: 12px; color: var(--fg-muted); min-width: 60px; background: none; padding: 0; }
 .settings-help { color: var(--fg-muted); font-size: 13px; }
-p.settings-help { margin: 0 0 8px; }
-#settings-users h1, #settings-users h2 { display: none; } /* the section already has a heading */
 .settings-inline { display: inline-flex; margin: 0; }
 .settings-hl { flex-wrap: nowrap; }
 .settings-hl .settings-help { white-space: nowrap; }
 .settings-hl input[type="number"] { width: 64px; }
+@media (max-width: 700px) {
+  .settings-hl { flex-wrap: wrap; }
+  .settings-hl .settings-help { white-space: normal; }
+}
 .settings-preview { font-variant-numeric: tabular-nums; }
 .ramp { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 4px; }
 .ramp-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 56px; }
@@ -41,8 +49,19 @@ p.settings-help { margin: 0 0 8px; }
 .effort-chip {
   display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 9px;
   border: 1px solid var(--border); border-radius: 12px; background: var(--bg-alt);
-  font-variant-numeric: tabular-nums; font-size: 13px;
+  font-variant-numeric: tabular-nums; font-size: 12.5px;
 }
 .effort-chip .effort-remove { border: none; background: transparent; padding: 0 5px; cursor: pointer; color: var(--fg-muted); line-height: 1; font-size: 14px; }
 .effort-chip .effort-remove:hover { color: var(--hl-alert); background: transparent; }
 .effort-add { width: 90px; }
+
+/* ---------- Users: Burrow's people (shown), Planner's chips and keys (edited) ---------- */
+.user-list { max-width: 620px; overflow-x: auto; } /* a phone scrolls the table, not the page */
+.user-table .row > * { gap: 8px; }
+.user-table .user-preview .chip { flex: 0 0 auto; }
+.user-table .user-short { width: 52px; text-align: center; }
+.user-table .user-name { overflow: hidden; text-overflow: ellipsis; }
+.user-table .user-virtual { flex: 0 0 auto; color: var(--fg-muted); }
+.user-table .user-hotkey { width: 34px; text-align: center; font-family: var(--mono); font-weight: 600; text-transform: uppercase; }
+.user-table .user-color .dot { margin-right: 0; }
+.manage-note .manage-link { font-weight: 600; white-space: nowrap; }

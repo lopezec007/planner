@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, confirm, openView } from '../fixtures.js';
 
 // Collapsible parents, the Flat layout, and undo (Ctrl+Z).
 
@@ -71,10 +71,10 @@ test('Flat shows tasks only, with the parent key and title as leading columns', 
   const desc = await detail.locator(':scope > .title').boundingBox();
   expect(Math.abs(title.x - desc.x)).toBeLessThan(1);
   // Timeline beside the flat table shows task bars only.
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   await expect(page.locator('.table.flat.title-only')).toBeVisible();
   await expect(page.locator('.timeline-bar.parent')).toHaveCount(0);
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
   await page.locator('#btn-nested').click();
   await expect(page.locator('.row.parent').first()).toBeVisible();
 });
@@ -96,8 +96,9 @@ test('Ctrl+Z undoes edits, deletions, creations, reorders and dependency changes
   await expect(page.locator('#toast')).toContainText('Undid editing T-1');
   await expect.poll(async () => (await byTitle(request, 'Clean gutters')).urgency).toBe(gutters.urgency);
   // Delete a task, undo restores it.
-  page.on('dialog', (d) => d.accept());
   await page.locator('.row.task', { hasText: 'Review budget' }).locator('button[title=Delete]').click();
+  await expect(page.locator('.modal')).toContainText('Ctrl+Z brings it back');
+  await confirm(page); // the shared dialog asks first
   await expect(page.locator('.row.task', { hasText: 'Review budget' })).toHaveCount(0);
   await settled();
   await page.keyboard.press('Control+z');
@@ -150,14 +151,14 @@ test('switching views does not move the rows (the toolbar keeps its height)', as
       return { top: document.querySelector('.row[data-id]').getBoundingClientRect().top, bar: document.querySelector('.topbar').getBoundingClientRect().height, caretGap: title.left - caret.right };
     });
     const table = await pos();
-    await page.locator('button[data-view=timeline]').click();
+    await openView(page, 'timeline');
     await expect(page.locator('.timeline-canvas')).toBeVisible();
     expect(await pos()).toEqual(table);
-    await page.locator('button[data-view=matrix]').click();
+    await openView(page, 'matrix');
     await expect(page.locator('.matrix-plot')).toBeVisible();
     expect(await pos()).toEqual(table);
     await expect(page.locator('#btn-narrow')).toBeDisabled();
-    await page.locator('button[data-view=table]').click();
+    await openView(page, 'table');
     await expect(page.locator('#btn-narrow')).toBeEnabled();
   }
 });
@@ -198,7 +199,7 @@ test('in Nested each parent and its tasks is a framed block of its own; Flat is 
   }
   expect(await width(finance)).toBe('1px');                        // no heavier rule any more
   expect(await width(page.locator('.row.task', { hasText: 'Review budget' }))).toBe('1px');
-  expect(await finance.evaluate((e) => e.getBoundingClientRect().height)).toBe(36); // rows keep their height (the Timeline aligns to it)
+  expect(await finance.evaluate((e) => e.getBoundingClientRect().height)).toBe(34); // rows keep their height (the Timeline aligns to it)
   // The page shows through the gap: the previous row's bottom and the parent's top do not touch,
   // and nothing frames the gap: the table has no side borders of its own, each row has.
   const prev = await finance.evaluate((e) => e.previousElementSibling.getBoundingClientRect().bottom);
@@ -262,7 +263,7 @@ test('the title bar and the header row stay put while the page scrolls, in every
   for (const layout of ['nested', 'flat']) {
     await page.locator(`#btn-${layout}`).click();
     for (const view of ['table', 'timeline', 'matrix']) {
-      await page.locator(`button[data-view=${view}]`).click();
+      await openView(page, view);
       await expect(page.locator('.row[data-id]').first()).toBeVisible();
       await page.evaluate(() => window.scrollTo(0, 0));
       const rest = await edges();
@@ -289,7 +290,7 @@ test('the title bar and the header row stay put while the page scrolls, in every
     }
   }
   await page.locator('#btn-nested').click();
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
   // The table is not a scroll container (that would pin the header to it, not the window).
   expect(await page.locator('.table').evaluate((e) => getComputedStyle(e).overflowX)).toBe('visible');
   // Rows scrolling through the gap between the title bar and the header are
@@ -300,7 +301,7 @@ test('the title bar and the header row stay put while the page scrolls, in every
     const hit = document.elementFromPoint(bar.left + 300, bar.bottom + 6);
     return hit ? `${hit.tagName.toLowerCase()}${hit.id ? '#' + hit.id : ''}.${hit.className}` : null;
   });
-  expect(gapHit).toBe('main#main.'); // the strip is main's own pseudo-element: nothing else is hit there
+  expect(gapHit).toBe('main#main.page-table'); // the strip is main's own pseudo-element: nothing else is hit there
   await page.evaluate(() => window.scrollTo(0, 0));
 });
 
@@ -335,7 +336,7 @@ test('the carets, buttons and drag handle sit in the first and last columns', as
   await expect(page.locator('.row.description[data-desc-for]')).toHaveCount(1);
   await kitchen.locator('.actions .toggle button').click();
   // Title-only (Timeline): the details caret at the end of the title cell, always visible; the buttons fade in on hover.
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   const k2 = page.locator('.table.title-only .row.parent', { hasText: 'Kitchen remodel' });
   await expect(k2.locator('.title .toggle button')).toBeVisible();
   await page.mouse.move(5, 5);
@@ -346,7 +347,7 @@ test('the carets, buttons and drag handle sit in the first and last columns', as
   expect(toggle.x).toBeGreaterThanOrEqual(text.x + text.width);
   expect(acts.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
   // The handle at the right still reorders: drag Replace HVAC filter above Clean gutters, then undo.
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
   const maint = await byTitle(request, 'Maintenance');
   const order = async () => (await (await request.get('/api/items')).json()).filter((i) => i.parent_id === maint.id).map((i) => i.title);
   const before = await order();

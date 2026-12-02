@@ -2,21 +2,9 @@
 .search-slot { display: flex; align-items: center; }
 .search-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .search-text { width: 150px; }
-.search-text::placeholder { color: var(--fg-muted); }
 
-.search-badge {
-  display: inline-block;
-  margin-left: 6px;
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 18px;
-  text-align: center;
-}
+/* The count on a toolbar button (Burrow's .badge). */
+.search-badge { margin-left: 6px; }
 .search-count { color: var(--fg-muted); font-size: 13px; white-space: nowrap; }
 
 /* Filter panel: a popover under the Filters button. */
@@ -36,7 +24,8 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--pop-shadow);
+  font-size: 13px;
   font-weight: normal;
 }
 .search-panel[hidden] { display: none; }
@@ -78,7 +67,7 @@
   position: absolute; top: 100%; right: 0; margin-top: 4px; z-index: 20;
   width: 300px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font-weight: normal; white-space: normal;
+  box-shadow: var(--pop-shadow); font-size: 13px; font-weight: normal; white-space: normal;
 }
 .sort-panel[hidden] { display: none; }
 .sort-order { display: flex; flex-direction: column; gap: 6px; }

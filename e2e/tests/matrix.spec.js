@@ -1,9 +1,9 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 async function openMatrix(page, path = '/#/all') {
   await page.goto(path);
   await expect(page.locator('.row[data-id].parent').first()).toBeVisible();
-  await page.locator('.toolbar button[data-view="matrix"]').click();
+  await openView(page, 'matrix');
   await expect(page.locator('.matrix-plot')).toBeVisible();
 }
 
@@ -210,8 +210,8 @@ test('points with identical values are jittered apart', async ({ page }) => {
   expect(byKey['T-1'].cx).not.toBeCloseTo(byKey['T-2'].cx, 5);
 
   // Jitter is deterministic across re-renders.
-  await page.locator('.toolbar button[data-view="table"]').click();
-  await page.locator('.toolbar button[data-view="matrix"]').click();
+  await openView(page, 'table');
+  await openView(page, 'matrix');
   const again = await page.locator('.matrix-plot .pt').evaluateAll((els) => els.map((g) => {
     const d = g.querySelector('.dot');
     return { key: g.dataset.key, cx: +d.getAttribute('cx'), cy: +d.getAttribute('cy') };
@@ -533,8 +533,10 @@ test('the plot stays in view while the list scrolls and fits the viewport below 
   expect(after.attrH).toBe(before.attrH);
   expect(after.svgTop).toBeGreaterThanOrEqual(0);
   expect(after.svgBottom).toBeLessThanOrEqual(after.vh);
-  // A shorter window redraws the plot (a window resize alone) and it still fits.
-  await page.setViewportSize({ width: 1500, height: 500 });
+  // A shorter window redraws the plot (a window resize alone) and it still
+  // fits. (Not so short that the plot is at its least height: the title bar
+  // is two lines at this width.)
+  await page.setViewportSize({ width: 1500, height: 540 });
   await expect.poll(async () => (await measure()).attrH).toBeLessThan(before.attrH - 50);
   const shorter = await measure();
   expect(shorter.svgBottom).toBeLessThanOrEqual(shorter.vh);
@@ -694,9 +696,9 @@ test('the Dot size switch makes every dot the same size, and the choice is a pre
     expect(again['T-6'].noEffort).toBe(true);
     expect(errors).toEqual([]);
 
-    // The server keeps it with the account's other preferences and checks the value.
-    const users = await (await request.get('/api/users')).json();
-    const prefs = `/api/users/${users[0].id}/prefs`;
+    // The server keeps it with the user's other preferences and checks the value.
+    const me = (await (await request.get('/api/me')).json()).user;
+    const prefs = `/api/users/${me.id}/prefs`;
     expect((await request.patch(prefs, { data: { matrix_size: 'same' } })).ok()).toBe(true);
     expect((await (await request.get(prefs)).json()).matrix_size).toBe('same');
     expect((await request.patch(prefs, { data: { matrix_size: 'big' } })).status()).toBe(400);

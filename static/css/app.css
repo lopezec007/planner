@@ -1,34 +1,13 @@
-/* ---------- theme tokens ---------- */
+/* Planner's own styles: the item table (Nested and Flat, one or several
+   columns), its cells, the rendered markdown and the tooltips. The theme
+   tokens, the title bar, buttons and form controls, the grid table with its
+   pinned header band, chips, popovers, dialogs and toasts are Burrow's
+   (_ui/css/tokens.css and base.css, linked first): nothing here redefines
+   them. */
+
+/* ---------- Planner's tokens ---------- */
 :root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --bg-alt: #f5f6f8;
-  --bg-hover: #eef1f5;
-  --fg: #1c1f24;
-  --fg-muted: #6b7280;
-  --border: #d9dde3;
-  --border-strong: #9aa3ad; /* rule above Ongoing/Project rows */
-  --accent: #2f6fdb;
-  --accent-fg: #ffffff;
-  --orange: #e8891c;
-  --orange-bg: rgba(232, 137, 28, 0.18);
-  --red: #d62828;
-  --red-bg: rgba(214, 40, 40, 0.18);
-  --mask: rgba(128, 128, 128, 0.45);
-  --code-bg: rgba(100, 110, 125, 0.16); /* inline code and code blocks in markdown: visibly darker than the page */
-  --radius: 6px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --row-h: 36px; /* item rows have this exact height in every view and browser */
-  --page-gap: 12px; /* between the title bar and the content; the sticky header row rests here (see main::before) */
-  --gap-overlap: 3px; /* how far the gap strip reaches under the things pinned below it */
-  /* The table's header row: a band tinted with the accent, framed a shade
-     darker than the rows, with its text darker than muted labels. */
-  --header-bg: color-mix(in srgb, var(--accent) 9%, var(--bg-alt));
-  --header-border: color-mix(in srgb, var(--accent) 35%, var(--border));
-  --header-fg: color-mix(in srgb, var(--fg) 65%, var(--fg-muted));
-  --header-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
-  /* Row tints by item type; set from Settings (see app.js applySettings). */
+  /* Row tints by item type; set from Settings (see core.js applySettings). */
   --row-ongoing: #2a9d8f;
   --row-project: #5b6cff;
   --row-task: transparent;
@@ -42,95 +21,26 @@
   --hl-alert: #e5484d;
   --hl-alert-fg: #fff;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15171b;
-    --bg-alt: #1d2026;
-    --bg-hover: #262a32;
-    --fg: #e6e8eb;
-    --fg-muted: #9aa3ad;
-    --border: #353a43;
-    --border-strong: #6b7380;
-    --accent: #6ea0ff;
-    --accent-fg: #0b1220;
-    --orange: #f3a24a;
-    --orange-bg: rgba(243, 162, 74, 0.22);
-    --red: #ff5c5c;
-    --red-bg: rgba(255, 92, 92, 0.22);
-    --mask: rgba(60, 60, 60, 0.55);
-    --code-bg: rgba(255, 255, 255, 0.11);
-    --header-bg: color-mix(in srgb, var(--accent) 14%, var(--bg-alt));
-    --header-border: color-mix(in srgb, var(--accent) 40%, var(--border));
-    --header-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  }
-}
 
 /* Tasks coloured by their Ongoing/Project (the Colours menu, see colors.js;
    table.js sets the class): a parent row stands out from its same-hue tasks. */
 body.tasks-by-parent { --tint-parent: 34%; --tint-task: 9%; }
 
-/* ---------- base ---------- */
-* { box-sizing: border-box; }
-/* The body grows with the page (min-height, not height): a sticky element
-   only stays put within its containing block, so a body fixed at the
-   viewport height let the title bar scroll away after one screen. */
-html { height: 100%; }
-body { margin: 0; min-height: 100%; }
-body {
-  font-family: var(--font);
-  font-size: 14px;
-  color: var(--fg);
-  background: var(--bg);
-  display: flex;
-  flex-direction: column;
+/* ---------- the title bar's controls ----------
+   The items' pages have more controls than fit beside the navigation on
+   most windows, so below a very wide one they get the line under it to
+   themselves (as every Burrow app's do on a narrow window, see base.css). */
+@media (max-width: 1699px) {
+  body[data-app="planner"]:not([data-page="settings"]) .toolbar { order: 1; flex-basis: 100%; }
+  body[data-app="planner"]:not([data-page="settings"]) .version { margin-left: auto; }
 }
-a { color: var(--accent); }
-button, select, input, textarea {
-  font: inherit;
-  color: inherit;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 4px 8px;
-}
-button { cursor: pointer; background: var(--bg-alt); }
-button:hover { background: var(--bg-hover); }
-button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-button.active { outline: 2px solid var(--accent); outline-offset: -2px; }
-button.icon { padding: 2px 6px; line-height: 1; }
-button:disabled { opacity: 0.5; cursor: default; }
-
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-alt);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-.icon-btn {
-  flex: 0 0 auto; width: 34px; height: 32px; padding: 0; font-size: 19px; line-height: 1;
-  background: transparent; border: 1px solid transparent; color: var(--fg);
-}
-.icon-btn:hover { background: var(--bg-hover); border-color: var(--border); }
-.toolbar { display: flex; gap: 6px; align-items: center; flex: 1; flex-wrap: wrap; }
-.toolbar .spacer { flex: 1; }
-.version { color: var(--fg-muted); font-size: 12px; font-family: var(--mono); padding: 0 4px; cursor: help; }
-.toolbar .group { display: flex; gap: 0; }
-.toolbar .group button { border-radius: 0; }
-.toolbar .group button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
-.toolbar .group button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
-/* Icon-only toolbar buttons (see js/icons.js): the words live in aria-label
-   and the mouseover title. */
-.toolbar button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; }
-.toolbar button > .icon { display: block; }
+/* Icon-only buttons (see js/icons.js): the words live in aria-label and the
+   mouseover title. All the same size, as the icon buttons of every app. */
+.toolbar button:has(> .icon) { min-width: 32px; padding: 0 7px; }
 .toolbar .search-badge { margin-left: 2px; }
 /* The number of table columns, beside the Width group while Columns is on. */
 .toolbar .multicol-count { min-height: 30px; padding: 3px 4px; font-size: 13px; cursor: pointer; }
-/* The effort total (app.js): the sum over every open task in view, as a
+/* The effort total (pages/items.js): the sum over every open task in view, as a
    badge beside the Sort button; the tooltip has the done/cancelled part. */
 .toolbar .effort-slot { display: flex; align-items: center; margin-right: 4px; white-space: nowrap; cursor: help; }
 .toolbar .effort-total {
@@ -140,36 +50,18 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .key-glyph { font-family: var(--mono); font-weight: 700; font-size: 13px; letter-spacing: 0.02em; }
 .toolbar button.primary .key-glyph { color: var(--accent-fg); }
-/* Account menu at the far right: who is using this browser (preferences follow it). */
-.account { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
-.account-select { max-width: 130px; padding: 3px 4px; font-size: 13px; cursor: pointer; }
+/* The tick beside the name. */
+.brand .brand-tick { border-radius: 4px; }
 
 /* The gap between the title bar and the content (--page-gap) is a sticky
-   strip in the page colour rather than padding: the table's header row (and
-   the Timeline axis level with it) pin at their resting position, so they
-   never move while the page scrolls, and rows passing through the gap are
-   hidden under the strip. The strip is above row content and the Timeline
-   group frames (6), and below the things pinned level with its bottom edge
-   (the header row, the Timeline axis band and the Matrix panel, 9), the
-   title bar (10) and menus and popovers (20+). It is sticky on its own, so
-   its edges and theirs can snap to device pixels differently while the
-   page scrolls; it therefore reaches 1px up under the title bar and
-   --gap-overlap down under the pinned things, which paint over it, so no
-   seam or sliver shows at any scroll position or device pixel ratio. The
-   negative bottom margin keeps the content where it was. */
-main { padding: 0 16px var(--page-gap); flex: 1; }
-main::before {
-  content: ''; display: block; position: sticky; top: calc(var(--topbar-h, 48px) - 1px); z-index: 8;
-  height: calc(var(--page-gap) + 1px + var(--gap-overlap)); margin: 0 -16px calc(-1px - var(--gap-overlap));
-  background: var(--bg);
-}
-.empty { color: var(--fg-muted); padding: 24px; text-align: center; }
-.hint { color: var(--fg-muted); margin: 0 0 12px; }
-.toast {
-  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-  background: var(--red); color: #fff; padding: 8px 14px; border-radius: var(--radius);
-  z-index: 100;
-}
+   strip in the page colour (base.css main::before): the table's header row
+   (and the Timeline axis level with it) pin at their resting position, so
+   they never move while the page scrolls, and rows passing through the gap
+   are hidden under the strip. The strip (8) is above row content and the
+   Timeline group frames (6), and below the things pinned level with its
+   bottom edge (the header row, the Timeline axis band and the Matrix panel,
+   9), the title bar (10) and menus and popovers (20+). */
+
 
 /* ---------- split layout for timeline / matrix ---------- */
 .split { display: flex; gap: 16px; align-items: flex-start; }
@@ -179,50 +71,33 @@ main::before {
    (above the gap strip, see main::before). */
 .split .panel.sticky { position: sticky; top: calc(var(--topbar-h, 48px) + var(--page-gap)); z-index: 9; }
 
-/* ---------- hierarchical table ----------
+/* ---------- hierarchical table (.table.items) ----------
    One grid template for every row so the shared columns line up across
    parents and tasks. Task key and title cells are indented via padding.
    The table is not a scroll container (that would pin the sticky header to
    the table instead of the window): it grows to its columns' minimum width
    and the page scrolls sideways on a narrow window. Flat is one framed
-   table (no clip-path: that would make the table a stacking context and
-   keep the header row from painting above the page's gap strip, see
-   main::before; the header and the last row round their own corners);
-   Nested frames the header and each Ongoing/Project with its tasks
+   table, as every Burrow table is (base.css .table); Nested has no frame of
+   its own: the header and each Ongoing/Project with its tasks are framed
    separately, see below. */
-.table {
+.table.items {
   --cols: 28px 92px minmax(220px, 1fr) 110px 136px 136px 150px 150px 44px 44px 76px 80px 124px;
   --indent: 26px;
-  width: fit-content;
-  min-width: 100%;
 }
-.table.flat {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.table.flat .row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
-.table:not(.flat) > .empty { border: 1px solid var(--border); border-radius: var(--radius); margin-top: 6px; }
-.table.title-only { --cols: 28px 92px minmax(200px, 1fr); }
+.table.items:not(.flat) { border: none; border-radius: 0; }
+.table.items:not(.flat) > .empty { border: 1px solid var(--border); border-radius: var(--radius); margin-top: 6px; }
+.table.items.title-only { --cols: 28px 92px minmax(200px, 1fr); }
 /* Flat: tasks only, with the parent's key (its type chip, hence the wider
    first column) and title as leading columns (and no collapse column: there
    are no parent rows). */
-.table.flat { --cols: 84px 72px minmax(150px, 0.8fr) minmax(200px, 1.2fr) 110px 136px 136px 150px 150px 44px 44px 76px 80px 124px; }
-.table.flat.title-only { --cols: 84px 72px minmax(140px, 0.8fr) minmax(180px, 1.2fr); }
-.table.flat .row.task .key, .table.flat .row.task .title, .table.flat .row.kind-task > .title { padding-left: 8px; }
+.table.items.flat { --cols: 84px 72px minmax(150px, 0.8fr) minmax(200px, 1.2fr) 110px 136px 136px 150px 150px 44px 44px 76px 80px 124px; }
+.table.items.flat.title-only { --cols: 84px 72px minmax(140px, 0.8fr) minmax(180px, 1.2fr); }
+.table.items.flat .row.task .key, .table.items.flat .row.task .title, .table.items.flat .row.kind-task > .title { padding-left: 8px; }
 .row .parent-ref { color: var(--fg-muted); font-weight: 400; }
 .row.header .parent-ref { font-weight: 600; }
 /* The first column: the caret on parent rows that hides their tasks. */
 .row .collapse-cell { padding: 0; justify-content: center; }
-.caret {
-  flex: 0 0 auto; width: 24px; height: 24px; padding: 0; border: none; background: transparent;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: var(--fg-muted); cursor: pointer; font-size: 11px; line-height: 1;
-}
-.caret::before { content: "▾"; display: inline-block; }
-.row.collapsed .caret::before { content: "▸"; }
-.caret:hover { color: var(--fg); background: transparent; }
 .task-count { color: var(--fg-muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
-.table-wrap.constrained { max-width: 1500px; margin: 0 auto; }
 /* Several columns (table.js, the "Columns" width choice): on a window with
    room for more than one table the rows continue in further columns beside
    the first. One header row per column sits in a sticky strip above a body
@@ -230,38 +105,30 @@ main::before {
    and detail rows; Flat: a task with its detail row) stays in one column,
    and the browser balances the column heights. --table-cols is the number
    of columns (set inline); the gap matches COL_GAP in table.js. */
-.table.multicol { --col-gap: 16px; width: 100%; min-width: 0; }
+.table.items.multicol { --col-gap: 16px; width: 100%; min-width: 0; }
 /* The strip of headers pins where a single header row would (the page gap
    under the title bar, above the gap strip; see .row.header), each copy
    keeping its own frame and backing. */
-.table.multicol > .table-head {
+.table.items.multicol > .table-head {
   display: flex; gap: var(--col-gap);
   position: sticky; top: calc(var(--topbar-h, 48px) + var(--page-gap)); z-index: 9;
 }
-.table.multicol.flat > .table-head { top: calc(var(--topbar-h, 48px) + var(--page-gap) + 1px); }
+.table.items.multicol.flat > .table-head { top: calc(var(--topbar-h, 48px) + var(--page-gap) + 1px); }
 /* relative, not static: each copy's ::before frame must size to that copy, not to the strip */
-.table.multicol > .table-head > .row.header { flex: 1 1 0; min-width: 0; position: relative; top: auto; }
-.table.multicol > .table-body { column-count: var(--table-cols, 2); column-gap: var(--col-gap); }
-.table.multicol .tgroup { break-inside: avoid; }
+.table.items.multicol > .table-head > .row.header { flex: 1 1 0; min-width: 0; position: relative; top: auto; }
+.table.items.multicol > .table-body { column-count: var(--table-cols, 2); column-gap: var(--col-gap); }
+.table.items.multicol .tgroup { break-inside: avoid; }
 /* Nested: the gap above each framed group is padding on its wrapper (a
    margin would be dropped at the top of the second and later columns,
    leaving their first group higher than the first column's). */
-.table.multicol:not(.flat) .tgroup { padding-top: 6px; }
-.table.multicol:not(.flat) .row.parent { margin-top: 0; }
+.table.items.multicol:not(.flat) .tgroup { padding-top: 6px; }
+.table.items.multicol:not(.flat) .row.parent { margin-top: 0; }
 /* Flat: every task is the first child of its wrapper, and still needs the
    rule above it; a hairline separates the columns inside the one frame. */
-.table.multicol.flat .tgroup > .row:first-child:not(.group-start) { border-top: 1px solid var(--border); }
-.table.multicol.flat .tgroup > .row:last-child { border-radius: 0; } /* only the table's last row rounds its corners */
-.table.multicol.flat .tgroup:last-child > .row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
-.table.multicol.flat > .table-body { column-rule: 1px solid var(--border); }
-.row {
-  display: grid;
-  grid-template-columns: var(--cols);
-  align-items: center;
-  min-height: var(--row-h);
-  border-top: 1px solid var(--border);
-  position: relative;
-}
+.table.items.multicol.flat .tgroup > .row:first-child:not(.group-start) { border-top: 1px solid var(--border); }
+.table.items.multicol.flat .tgroup > .row:last-child { border-radius: 0; } /* only the table's last row rounds its corners */
+.table.items.multicol.flat .tgroup:last-child > .row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.table.items.multicol.flat > .table-body { column-rule: 1px solid var(--border); }
 /* Nested: every Ongoing/Project with its tasks is its own framed block,
    separated from the header and from each other by a small gap that the
    page shows through. The parent row carries the top of the frame, the
@@ -273,16 +140,16 @@ main::before {
    background, so rows scrolling beneath do not show through the corners
    outside the rounding (see .row.header below). The Nested header keeps a
    transparent border so its cells line up with the framed rows below. */
-.table:not(.flat) .row.header { border: 1px solid transparent; }
-.table:not(.flat) .row.header::before { border-radius: var(--radius); }
-.table.flat .row.header::before { border-radius: var(--radius) var(--radius) 0 0; }
-.table:not(.flat) .row:not(.header) { border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
-.table:not(.flat) .row.parent {
+.table.items:not(.flat) .row.header { border: 1px solid transparent; }
+.table.items:not(.flat) .row.header::before { border-radius: var(--radius); }
+.table.items.flat .row.header::before { border-radius: var(--radius) var(--radius) 0 0; }
+.table.items:not(.flat) .row:not(.header) { border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.table.items:not(.flat) .row.parent {
   margin-top: 6px;
   border-top: 1px solid var(--border);
   border-top-left-radius: var(--radius); border-top-right-radius: var(--radius);
 }
-.table:not(.flat) .row:not(.header):has(+ .row.parent), .table:not(.flat) .row:not(.header):last-child {
+.table.items:not(.flat) .row:not(.header):has(+ .row.parent), .table.items:not(.flat) .row:not(.header):last-child {
   border-bottom: 1px solid var(--border);
   border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius);
 }
@@ -291,8 +158,6 @@ main::before {
    intrinsic height between browsers; min-height alone let rows grow). */
 .row.task, .row.parent { height: var(--row-h); }
 .row.task > *, .row.parent > * { max-height: 100%; }
-.row:first-child { border-top: none; }
-.row > * { padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; min-width: 0; }
 .row.parent { font-weight: 600; }
 /* Row tints come from --row-color: the type colour from Settings by default;
    table.js sets it inline to an Ongoing's/Project's own colour, and to the
@@ -301,30 +166,13 @@ main::before {
 .row.parent[data-type="project"] { --row-color: var(--row-project); }
 .row.parent, .row.description.kind-parent { background: color-mix(in srgb, var(--row-color, transparent) var(--tint-parent), var(--bg)); }
 .row.task, .row.description.kind-task { --row-color: var(--row-task); background: color-mix(in srgb, var(--row-color) var(--tint-task), var(--bg)); }
-/* The header row stays in view while the page scrolls, pinned exactly where
-   it rests (the page gap below the title bar, see main::before), so it does
-   not move at all: above row content (handles, chips) and the gap strip
-   (8, which reaches under its top edge), below popovers and menus. A
-   tinted, framed band (--header-* tokens) so it stands apart from the
-   rows: the row itself is a square page-colour backing, the pseudo-element
-   over it (behind the cells) the tinted frame, 1px wider all round so it
-   covers the table's own border in Flat and lines up with the framed rows
-   in Nested. */
-.row.header {
-  background: var(--bg); color: var(--header-fg); font-weight: 600; font-size: 12px;
-  text-transform: uppercase; letter-spacing: 0.04em; min-height: 36px;
-  position: sticky; top: calc(var(--topbar-h, 48px) + var(--page-gap)); z-index: 9;
-}
-.row.header::before {
-  content: ''; position: absolute; inset: -1px; z-index: -1;
-  background: var(--header-bg); border: 1px solid var(--header-border);
-  box-shadow: var(--header-shadow);
-}
-/* Flat: the header rests inside the table's 1px frame, so it pins 1px lower;
-   its frame's top rule stands in for the table's while the table scrolls
-   under it. */
-.table.flat .row.header { top: calc(var(--topbar-h, 48px) + var(--page-gap) + 1px); }
-.row:not(.header):not(.editing):not(.edit-detail):hover { background: var(--bg-hover); }
+/* The header row is Burrow's pinned band (base.css .row.header). Nested: it
+   is not inside a table frame, so it pins 1px higher, and it keeps a
+   transparent border so its cells line up with the framed rows below. */
+.table.items:not(.flat) .row.header { top: calc(var(--topbar-h, 48px) + var(--page-gap)); }
+/* A detail row being edited keeps its colour under the pointer. */
+.table.items .row.description.kind-parent.edit-detail:hover { background: color-mix(in srgb, var(--row-color, transparent) var(--tint-parent), var(--bg)); }
+.table.items .row.description.kind-task.edit-detail:hover { background: color-mix(in srgb, var(--row-color) var(--tint-task), var(--bg)); }
 /* An expanded row and its detail row below highlight together: hovering
    either one lights up the other. */
 .row.expanded:not(.editing):hover + .row.description,
@@ -351,28 +199,19 @@ main::before {
 .item-tip .type-chip > .icon, .timeline-tip-parent .type-chip > .icon { width: 11px; height: 11px; }
 .row .title { white-space: nowrap; }
 .row .title .title-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.row .num { justify-content: center; font-variant-numeric: tabular-nums; }
+.table.items .row .num { justify-content: center; }
 /* Effort: a parent's sum over its open tasks (its tooltip has the breakdown);
    the total over every task in view is a badge in the toolbar (below). */
 .row.parent .effort-cell { font-size: 12.5px; }
 .row .date { font-variant-numeric: tabular-nums; }
 .row .blocked-cell { justify-content: center; }
 .row .blocked-cell input { margin: 0; vertical-align: middle; pointer-events: none; }
-/* Actions: fixed-size square buttons around inline SVG icons (js/icons.js),
-   centred without depending on a text baseline, so they line up at every
-   screen density. */
-.row .actions { display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
-.row .actions > button, .row .actions .toggle button, .row .title .toggle button {
+/* Actions: Burrow's bare square buttons around inline SVG icons
+   (base.css .row .actions); the details caret beside them is the same size. */
+.row .actions .toggle button, .row .title .toggle button {
   flex: 0 0 auto; width: 24px; height: 24px; padding: 0; line-height: 0;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.row .actions .icon { width: 14px; height: 14px; }
-/* The add, move and delete buttons sit bare on the row's own colour (no
-   fill or frame), like the details caret beside them, and get a soft fill
-   only under the pointer; a new row's Save keeps its accent. The border
-   stays, transparent, so the buttons keep their size. */
-.row .actions > button.icon:not(.primary) { background: transparent; border-color: transparent; color: var(--fg-muted); }
-.row .actions > button.icon:not(.primary):hover { background: var(--bg-hover); border-color: transparent; color: var(--fg); }
 .row .toggle { display: inline-flex; flex: 0 0 auto; }
 .toggle button { border: none; background: transparent; color: var(--fg-muted); }
 .toggle button:hover { color: var(--fg); background: transparent; }
@@ -415,45 +254,15 @@ main::before {
 .md hr { border: 0; border-top: 1px solid var(--border); }
 .md img { max-width: 100%; }
 
-/* ---------- Ongoing / Project colour swatch (js/swatch.js), in the Colour
-   box of the expanded row ---------- */
-.color-swatch {
-  flex: 0 0 auto; width: 16px; height: 16px; padding: 0;
-  border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.25); background: transparent; cursor: pointer;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
-}
-.color-swatch.none { border: 1px dashed var(--fg-muted); }
-.color-swatch:hover { transform: scale(1.2); border-color: var(--fg); }
-.color-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* ---------- Ongoing / Project colour (js/swatch.js), in the Colour box of
+   the expanded row: Burrow's swatch and palette (base.css .swatch) ---------- */
 .color-block { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.color-block .swatch { margin: 0; }
 .color-label { color: var(--fg-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.02em; }
 .color-hex { font-size: 12.5px; }
 .color-hex.own { font-family: var(--mono); }
-.color-pop {
-  position: fixed; z-index: 60; padding: 8px; width: 196px;
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); font-size: 12px; font-weight: normal; white-space: normal;
-}
-.color-grid { display: grid; grid-template-columns: repeat(6, 24px); gap: 6px; }
-.color-opt { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
-.color-opt:hover { transform: scale(1.12); }
-.color-opt[aria-pressed="true"] { border-color: var(--fg); box-shadow: 0 0 0 2px var(--bg) inset; }
-.color-actions { display: flex; gap: 6px; margin-top: 8px; position: relative; }
-.color-actions button { font-size: 12px; padding: 2px 8px; flex: 1 1 auto; }
-.color-custom-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; left: 0; bottom: 0; }
 
 /* ---------- highlighting ---------- */
-.chip {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #000;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .hl-warn, .hl-alert, .hl-level {
   display: inline-block;
   padding: 2px 7px;
@@ -486,7 +295,6 @@ main::before {
 .status.done::before { color: #59a14f; }
 .status.cancelled::before { color: #888; }
 
-
 /* ---------- item tooltip (js/tooltip.js): Matrix points and dependency chips ---------- */
 .item-tip {
   position: fixed;
@@ -498,7 +306,7 @@ main::before {
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--pop-shadow);
   font-size: 13px;
   line-height: 1.35;
   overflow: auto;

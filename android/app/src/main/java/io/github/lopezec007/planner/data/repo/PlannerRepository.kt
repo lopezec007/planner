@@ -13,7 +13,6 @@ import io.github.lopezec007.planner.data.db.PendingOpEntity
 import io.github.lopezec007.planner.data.db.PlannerDatabase
 import io.github.lopezec007.planner.data.db.ScratchEntity
 import io.github.lopezec007.planner.data.db.SettingEntity
-import io.github.lopezec007.planner.data.db.UserEntity
 import io.github.lopezec007.planner.data.db.decodeIds
 import io.github.lopezec007.planner.data.db.encodeIds
 import io.github.lopezec007.planner.data.db.toModel
@@ -31,7 +30,6 @@ import io.github.lopezec007.planner.data.sync.SyncScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
@@ -302,53 +300,18 @@ class PlannerRepository(
         after()
     }
 
-    suspend fun createUser(name: String, color: String?, short: String?): Long {
-        val id = nextLocalId.getAndDecrement()
-        val body: JsonObject = buildJsonObject {
-            put("name", name.trim())
-            if (!color.isNullOrBlank()) put("color", color)
-            if (!short.isNullOrBlank()) put("short", short)
-        }
-        db.withTransaction {
-            db.users().upsert(UserEntity(id, name.trim(), color ?: "#9aa3ad", short ?: defaultShort(name), nowIso()))
-            enqueue(Op.CreateUser(id, body))
-        }
-        after()
-        return id
-    }
-
-    suspend fun updateUser(id: Long, name: String? = null, color: String? = null, short: String? = null) {
+    /**
+     * Changes a user's chip label, the one thing about a user that is
+     * Planner's own. Users themselves (who there is, their names and
+     * colours) are managed in Burrow and only read here.
+     */
+    suspend fun setUserShort(id: Long, short: String) {
         db.withTransaction {
             val u = db.users().get(id) ?: return@withTransaction
-            db.users().upsert(u.copy(name = name ?: u.name, color = color ?: u.color, short = short ?: u.short))
-            enqueue(
-                Op.PatchUser(
-                    id,
-                    buildJsonObject {
-                        if (name != null) put("name", name)
-                        if (color != null) put("color", color)
-                        if (short != null) put("short", short)
-                    },
-                ),
-            )
+            db.users().upsert(u.copy(short = short))
+            enqueue(Op.PatchUser(id, buildJsonObject { put("short", short) }))
         }
         after()
-    }
-
-    /** Refused (returns false) while any item refers to the user, as the server would 409. */
-    suspend fun deleteUser(id: Long): Boolean {
-        if (db.items().live().any { it.ownerId == id || it.assigneeId == id }) return false
-        db.withTransaction {
-            db.users().delete(id)
-            enqueue(Op.DeleteUser(id))
-        }
-        after()
-        return true
-    }
-
-    private fun defaultShort(name: String): String {
-        val words = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        return if (words.size >= 2) words.take(3).joinToString("") { it.first().uppercaseChar().toString() } else name.trim().take(3)
     }
 
     /** Model for a single user, for screens that only need one. */

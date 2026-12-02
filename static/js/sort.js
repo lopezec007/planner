@@ -159,7 +159,7 @@ export function renderSortMenu(slot, ctx) {
     'aria-controls': 'sort-panel', 'aria-label': 'Sort',
     title: `Sort: ${summary}${last ? ` (${last})` : ''}. Click column headers to sort by them, in order.`,
     onClick: () => setOpen(!open),
-  }, icon('sort'), active ? el('span', { class: 'search-badge', id: 'sort-badge' }, String(sort.length)) : null);
+  }, icon('sort'), active ? el('span', { class: 'badge search-badge', id: 'sort-badge' }, String(sort.length)) : null);
 
   const panel = el('div', { class: 'sort-panel', id: 'sort-panel', hidden: !open, role: 'group', 'aria-label': 'Sort' });
 

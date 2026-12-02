@@ -1,5 +1,5 @@
 // Live updates: changes made elsewhere reach this page without a manual
-// refresh. The server announces every change on GET /api/events (server-sent
+// refresh. The server announces every change on GET api/events (server-sent
 // events; see internal/api/events.go) as {kind, scope, client, rev}.
 //
 // startRealtime({ reload, busy }) opens the stream and calls reload() when
@@ -50,7 +50,7 @@ export function startRealtime(ctx) {
   };
   setInterval(() => { if (pending && !timer && !ctx.busy()) schedule(); }, RECHECK_MS);
 
-  const es = new EventSource('/api/events');
+  const es = new EventSource('api/events');
   es.addEventListener('message', (e) => {
     let ev;
     try { ev = JSON.parse(e.data); } catch { return; }

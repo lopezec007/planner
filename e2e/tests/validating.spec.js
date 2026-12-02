@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // The Validating status: work that is finished but still being checked. It
 // behaves like In-Progress everywhere: open (not closed), shown by the
@@ -67,7 +67,7 @@ test('Validating is a status like In-Progress: selectable, open, and part of the
     expect(statuses).toEqual([...statuses].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
     expect(statuses).toContain('validating');
     // The Matrix draws it as an open task, not a faint closed one.
-    await page.locator('button[data-view=matrix]').click();
+    await openView(page, 'matrix');
     await expect(page.locator(`.matrix-plot .pt[data-id="${created.id}"]`)).not.toHaveClass(/closed/);
     // It can be the default status for new items.
     const res = await request.patch('/api/settings', { data: { default_status: 'validating' } });

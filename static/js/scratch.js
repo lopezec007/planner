@@ -1,12 +1,13 @@
 // Scratch pad: a panel at the left of the page with two plain-text panes,
-// "Shared" (everyone sees and edits the same text) above the current
-// account's own. renderScratch({ account, page }) is called by app.js on
-// every render; the panel is built once and kept, so typing is never
-// interrupted by a re-render, and only the per-user pane is swapped when
-// the account changes.
+// "Shared" (everyone sees and edits the same text) above the logged-in
+// user's own. initScratch(user) builds the panel once, before the first page
+// shows, and it is kept: it is not part of any page, so typing is never
+// interrupted by a re-render or by going to another page. Each page puts
+// scratchButton() (the button that opens and closes the panel) first in its
+// title bar controls.
 //
 // Each pane autosaves (debounced after typing, at once on blur) through
-// GET/PUT /api/scratch and /api/users/{id}/scratch, showing "Saving…",
+// GET/PUT api/scratch and api/users/{id}/scratch, showing "Saving…",
 // "Saved" or the error beside its label. Changes from other clients arrive
 // as 'scratch' events (realtime.js) and replace the pane's text, but never
 // while it is focused or has unsaved edits: then the update waits for the
@@ -19,6 +20,7 @@ import { api, clientId } from './api.js';
 import { prefs } from './prefs.js';
 import { state } from './state.js';
 import { el } from './util.js';
+import { icon } from './icons.js';
 import { subscribe } from './realtime.js';
 
 const SAVE_DELAY_MS = 400;  // after the last keystroke
@@ -28,15 +30,13 @@ const SPLIT_MIN = 5, SPLIT_MAX = 95;     // percent of the panel for the Shared 
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
-let panel = null;    // <aside id="scratch">, built on the first render
-let button = null;   // #btn-scratch in the title bar
+let panel = null;    // <aside id="scratch">, built by initScratch
+let button = null;   // #btn-scratch: the one in the title bar now (each render makes a new one)
 let panesBox = null; // the two panes and the splitter between them
 let wrapBox = null;  // the Wrap checkbox
 let shared = null;   // the Shared pane
-let own = null;      // the current account's pane, or null while there is none
-let ownEl = null;    // the element in the per-user slot (a pane or a note)
-let ownAccount = null; // the account own was built for
-let dragging = false;
+let own = null;      // the user's own pane
+let ownId = null;    // the user it belongs to
 
 /** One pane: a label with a status, and a textarea that autosaves through
  *  load()/save(text). */
@@ -115,17 +115,29 @@ const isOpen = () => prefs.get('scratch_open') === '1';
 const width = () => clamp(Number(prefs.get('scratch_width')) || 320, WIDTH_MIN, WIDTH_MAX);
 const split = () => clamp(Number(prefs.get('scratch_split')) || 50, SPLIT_MIN, SPLIT_MAX);
 
-function applyOpen() {
+function applyButton() {
+  if (!button) return;
   const open = isOpen();
-  panel.hidden = !open;
   button.setAttribute('aria-pressed', open ? 'true' : 'false');
   button.classList.toggle('active', open);
   button.title = open ? 'Hide the scratch pad' : 'Scratch pad';
 }
-function applyWidth(w) { panel.style.width = `${w}px`; }
+// The panel's width is also a variable on the page (--scratch-w, 0 while it
+// is closed): the strip under the title bar starts beside the panel, not
+// over its top edge (scratch.css).
+function applyOpen() {
+  const open = isOpen();
+  panel.hidden = !open;
+  document.documentElement.style.setProperty('--scratch-w', open ? `${panel.getBoundingClientRect().width}px` : '0px');
+  applyButton();
+}
+function applyWidth(w) {
+  panel.style.width = `${w}px`;
+  if (!panel.hidden) document.documentElement.style.setProperty('--scratch-w', `${panel.getBoundingClientRect().width}px`);
+}
 function applySplit(pct) {
   shared.el.style.flexGrow = String(pct);
-  ownEl.style.flexGrow = String(100 - pct);
+  own.el.style.flexGrow = String(100 - pct);
 }
 function applyWrap() {
   const wrap = prefs.get('scratch_wrap') !== '0';
@@ -141,7 +153,6 @@ function draggable(handle, onMove, onEnd) {
     if (e.button !== 0) return;
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
-    dragging = true;
     panel.classList.add('dragging');
     const move = (ev) => onMove(ev);
     const up = () => {
@@ -149,7 +160,6 @@ function draggable(handle, onMove, onEnd) {
       handle.removeEventListener('pointerup', up);
       handle.removeEventListener('pointercancel', up);
       panel.classList.remove('dragging');
-      dragging = false;
       onEnd();
     };
     handle.addEventListener('pointermove', move);
@@ -160,9 +170,11 @@ function draggable(handle, onMove, onEnd) {
 
 // ---------------------------------------------------------------- build
 
-function build() {
+/** Build the panel for `user` (the logged-in one): once, after the preferences are loaded. */
+export function initScratch(user) {
+  if (panel) return;
   panel = document.getElementById('scratch');
-  button = document.getElementById('btn-scratch');
+  ownId = user.id;
 
   wrapBox = el('input', { type: 'checkbox', id: 'scratch-wrap' });
   wrapBox.addEventListener('change', () => { prefs.set('scratch_wrap', wrapBox.checked ? '1' : '0'); applyWrap(); });
@@ -171,9 +183,9 @@ function build() {
     el('label', { class: 'scratch-wrap', title: 'Wrap long lines' }, wrapBox, ' Wrap'));
 
   shared = makePane({ id: 'scratch-global', name: 'Shared', load: api.getScratch, save: api.putScratch });
-  ownEl = el('section', { class: 'scratch-pane' });
+  own = makePane({ id: 'scratch-user', name: user.name, load: () => api.getUserScratch(user.id), save: (t) => api.putUserScratch(user.id, t) });
   const hsplit = el('div', { class: 'scratch-hsplit', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Resize the panes', title: 'Drag to resize the panes' });
-  panesBox = el('div', { class: 'scratch-panes' }, shared.el, hsplit, ownEl);
+  panesBox = el('div', { class: 'scratch-panes' }, shared.el, hsplit, own.el);
   const vsplit = el('div', { class: 'scratch-vsplit', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the scratch pad', title: 'Drag to resize the scratch pad' });
   panel.replaceChildren(head, panesBox, vsplit);
 
@@ -189,59 +201,37 @@ function build() {
     applySplit(pct);
   }, () => prefs.set('scratch_split', String(pct)));
 
-  button.addEventListener('click', () => { prefs.set('scratch_open', isOpen() ? '0' : '1'); applyOpen(); });
   // A pane's unsaved text goes out when the page is hidden (tab switch, close).
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { shared.save(); own?.save(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { shared.save(); own.save(); } });
   subscribe(onEvent);
+
+  applyWidth(w);
+  applySplit(pct);
+  applyWrap();
+  applyOpen();
   shared.refresh();
+  own.refresh();
 }
 
 /** Other clients' changes: refetch the pane concerned. After a reconnect
  *  both are refetched, since events may have been missed. */
 function onEvent(ev) {
-  if (ev.kind === 'reconnect') { shared.refresh(); own?.refresh(); return; }
+  if (ev.kind === 'reconnect') { shared.refresh(); own.refresh(); return; }
   if (ev.kind !== 'scratch' || ev.client === clientId) return;
   if (ev.scope === 'global') shared.refresh();
-  else if (own && ev.scope === `user:${ownAccount}`) own.refresh();
+  else if (ev.scope === `user:${ownId}`) own.refresh();
 }
 
-/** The per-user slot: the account's pane, or a note when there is no
- *  account to keep one for. Rebuilt only when the account changes (a
- *  renamed account just gets its label updated). */
-let ownSig = null;
-function syncOwn(account) {
-  const u = account != null ? state.usersById.get(account) : null;
-  const sig = u ? `user:${u.id}` : `note:${state.users.length ? 'pick' : 'add'}`;
-  if (sig === ownSig) {
-    if (u && own.nameEl.textContent !== u.name) own.nameEl.textContent = u.name;
-    return;
-  }
-  own?.save(); // the old pane's unsaved text, bound to its own account
-  ownSig = sig;
-  ownAccount = u ? u.id : null;
-  let next;
-  if (u) {
-    own = makePane({ id: 'scratch-user', name: u.name, load: () => api.getUserScratch(u.id), save: (t) => api.putUserScratch(u.id, t) });
-    next = own.el;
-  } else {
-    own = null;
-    const note = state.users.length
-      ? 'Pick an account in the menu at the top right to get a pad of your own.'
-      : 'Add people under Settings, then pick an account to get a pad of your own.';
-    next = el('section', { class: 'scratch-pane' },
-      el('div', { class: 'scratch-label' }, el('span', { class: 'scratch-name' }, 'Yours')),
-      el('p', { class: 'scratch-note', id: 'scratch-user-note' }, note));
-  }
-  ownEl.replaceWith(next);
-  ownEl = next;
-  applyWrap();
-  own?.refresh();
-}
-
-export function renderScratch({ account }) {
-  if (!panel) build();
-  syncOwn(account ?? null);
-  applyOpen();
-  applyWrap();
-  if (!dragging) { applyWidth(width()); applySplit(split()); }
+/** The button that opens and closes the panel: a fresh one for the title
+ *  bar's controls, which every render rebuilds. */
+export function scratchButton() {
+  // (The user may have been renamed in the portal since: the pane's label follows.)
+  const u = state.usersById.get(ownId);
+  if (u && own.nameEl.textContent !== u.name) own.nameEl.textContent = u.name;
+  button = el('button', {
+    type: 'button', id: 'btn-scratch', 'aria-label': 'Scratch pad',
+    onClick: () => { prefs.set('scratch_open', isOpen() ? '0' : '1'); applyOpen(); },
+  }, icon('scratch'));
+  applyButton();
+  return button;
 }

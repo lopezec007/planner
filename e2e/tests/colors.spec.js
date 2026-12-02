@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // Colour-coding of timeline bars: a per-user preference picked with the
 // #timeline-color select (assignee, owner, importance, urgency or the
@@ -10,7 +10,7 @@ const channels = (s) => s.match(/\d+/g).slice(0, 3).map(Number);
 async function openTimeline(page) {
   await page.goto('/#/all');
   await expect(page.locator('.row[data-id].parent').first()).toBeVisible();
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   await expect(page.locator('#panel .timeline-canvas')).toBeVisible();
 }
 

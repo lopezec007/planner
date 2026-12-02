@@ -107,8 +107,8 @@ func (s *Server) publish(r *http.Request, kind, scope string) {
 const keepalive = 20 * time.Second
 
 // events streams the hub's events as text/event-stream until the client goes
-// away. It touches no database connection: the store serialises on a single
-// one, and a long-lived stream must not hold it.
+// away or the service stops (Server.Stop). It touches no database connection: a long-lived stream must not hold
+// one of the pool's.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -133,6 +133,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-s.Stop:
 			return
 		case <-tick.C:
 			if _, err := w.Write([]byte(": keepalive\n\n")); err != nil {

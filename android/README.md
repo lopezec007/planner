@@ -41,20 +41,54 @@ A user's `hotkey` is a web-UI matter and is ignored here. Nothing in the API is
 specific to a client; the only things that live on the phone are its own
 view preferences and the offline queue.
 
+Since Planner 2.0 the server is behind the Burrow portal, and since 1.2 this
+app speaks to it there:
+
+- **Address.** The server address has a path: `https://burrow.example.com/planner`
+  (with the port when the portal is not on 443). Every request is that base
+  plus `api/...`.
+- **API token.** There is no browser session on a phone. The portal lets a
+  request through when it carries `Authorization: Bearer <token>`, the token
+  being one an admin made on Burrow's **API tokens** page for the app
+  `planner`. The app adds that header to every request it makes
+  (`BearerAuth` in `PlannerApi.kt`); with no token entered it adds none,
+  which is what a Planner 1.x server on the LAN expects. The token is kept in
+  the app's DataStore (not backed up: `allowBackup` is off), is never
+  logged, and Settings only says whether there is one. A token is for the
+  app, not for a person: the phone goes on choosing its account from
+  `/api/users`, as before.
+- **Users are Burrow's.** `GET /api/users` lists them (with an `is_virtual`
+  flag the app ignores). Adding, renaming, recolouring and deleting users is
+  done on Burrow's Users page; the server answers 405 to the old requests,
+  and the app no longer makes them. The one thing about a user that is
+  Planner's own, the chip label (`short`), can still be changed from the
+  phone (`PATCH /api/users/{id}` with `short` only).
+
 ### Network policy
 
 The app talks to exactly one host, the server address entered at setup, and
 to nothing else. There is no analytics, crash reporting, push, update check
 or image fetching from the description's Markdown. Every request goes through
-`PlannerApi`, which is built on the base URL; the network security config
-permits cleartext HTTP because the server speaks plain HTTP (over the LAN or
-through the user's WireGuard tunnel), and that permission is only ever used
-for that one host.
+`PlannerApi`, which is built on the base URL and the API token. Behind
+Burrow that is HTTPS with a certificate from a public authority (the system's
+trust anchors only; user-installed certificates are not trusted, so the
+portal's self-signed certificate will not do: give it a Let's Encrypt one).
+The network security config still permits cleartext HTTP, because a Planner
+1.x server speaks plain HTTP (over the LAN or through the user's WireGuard
+tunnel); that permission is only ever used for the one host entered. An
+address typed without `http://` or `https://` is taken as https when there
+is a token to send, so a token does not go out in the clear unless
+`http://` was typed on purpose (Setup says so when it was).
 
 Before pushing queued changes the sync engine probes `GET /api/version` with
 a short timeout. If the server is not reachable (no network, or the tunnel is
 down) nothing else is sent and the queue waits. WorkManager retries when
-connectivity changes.
+connectivity changes. The same holds when the server can be reached but will
+not let the app in: a 401 (the token is wrong, missing or was deleted) shows
+as "the server refused the API token" in Setup and in the sync status, and a
+502 to 504 from the portal means the planner behind it is down. Neither is
+the fault of a queued change, so nothing is sent further, nothing is dropped
+and nothing counts as a failed try; the queue goes once it is put right.
 
 ### Offline tolerance
 
@@ -71,6 +105,8 @@ network never blocks a screen.
   in order, then pulls. A network failure stops the replay and keeps the rest
   of the queue; a 4xx answer drops that one op (it is recorded in `sync_log`
   and shown in Settings) and the following pull reconciles the local state.
+  A 401 is the exception (see "Network policy"): it stops the replay and
+  keeps everything.
   While the queue is non-empty no pull happens, so unsynced local edits are
   never overwritten.
 - **Conflicts**: last writer wins per field, as in the web UI (PATCH bodies
@@ -97,6 +133,12 @@ network never blocks a screen.
   queued, and it replaces the field only while the field is neither focused
   nor holds unsaved typing (then it waits for the blur, and a local edit
   made meanwhile wins, as the server's last-writer-wins would have it).
+- **A queue from 1.1**: it may still hold "create user", "delete user" or a
+  rename or recolouring. These are never sent: they are removed and noted in
+  the sync log ("users are managed in Burrow now"). A user that was made up
+  offline goes from the phone, and items that named it as owner or assignee
+  are created or edited without one rather than refused whole; a chip label
+  in such an edit still goes.
 - **Schema changes**: `PlannerDatabase` carries a migration per version
   (`MIGRATION_1_2` added `scratch`, `MIGRATION_2_3` the `effort` column on
   items), tested in `PlannerDatabaseTest` against the exported schema in
@@ -105,9 +147,12 @@ network never blocks a screen.
 
 ### Screens
 
-- **Setup**: server address (host:port, http:// assumed) and the account
-  (one of the server's users; prefs such as "me" default from it). Both are
-  changeable in Settings.
+- **Setup**: server address (`https://host/planner` behind Burrow; for a 1.x
+  server host:port, http:// assumed), the API token (blank for a server that
+  asks for none) and the account (one of the server's users; prefs such as
+  "me" default from it). All are changeable from Settings. A changed
+  address drops the local copy and the queue (it is another server); a
+  changed token alone does not.
 - **List**: the Active / Backlog / Ideas templates, search, and the filter
   sheet, with the same semantics as `static/js/search.js` (an item matches
   on its own fields; a parent shows when it or a task matches; Active hides
@@ -176,7 +221,8 @@ network never blocks a screen.
   the server, or when the server last took it. Refresh pushes the queue and
   fetches both pads. See "Offline tolerance" for the saving rules.
 - **Settings**: server and account, sync status and errors, notification
-  time and look-ahead window, users (name, colour, chip label), planner
+  time and look-ahead window, the users (listed; tap one to change its chip
+  label, everything else about users is done in Burrow), planner
   settings shared with the web UI (week start, default status for new
   items, how long closed items stay in the Active view, colours, the effort options: a chip per option, tapped to remove
   it, and Add for a new one in minutes), about. Removing an effort option
@@ -224,7 +270,7 @@ days"). It needs no network, so it works offline. Tapping opens the item
       data/sync/               PendingOp, SyncEngine, SyncWorker, ConnectivityProbe
       data/repo/               PlannerRepository: Flows for the UI, mutations that
                                write Room and enqueue ops
-      prefs/                   DataStore: server URL, account, view prefs (incl. the sort), notify time
+      prefs/                   DataStore: server URL, API token, account, view prefs (incl. the sort), notify time
                                and window, scratch pad wrap
       ui/theme/                Material 3 theme (dynamic colour off; follows system
                                light/dark)

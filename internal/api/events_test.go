@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -97,14 +96,8 @@ func nextEvent(t *testing.T, lines <-chan string) Event {
 }
 
 func TestEventsEndpoint(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	s := New(st)
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
+	srv, s := setupServer(t)
+	u := addUser(t, srv, "Evan")
 
 	lines, cancel := eventStream(t, srv)
 	defer cancel()
@@ -127,8 +120,10 @@ func TestEventsEndpoint(t *testing.T) {
 		t.Fatalf("items event: %+v", ev)
 	}
 	// Every kind of change publishes; a failed one does not.
-	var u map[string]any
-	call(t, srv, "POST", "/api/users", map[string]any{"name": "Evan"}, &u)
+	// (Adding, renaming and deleting users is the portal's and comes with no
+	// event; what Planner keeps about one does.)
+	call(t, srv, "POST", "/api/users", map[string]any{"name": "Sam"}, nil)
+	call(t, srv, "PATCH", "/api/users/"+uid(u), map[string]any{"short": "EV"}, nil)
 	if ev := nextEvent(t, lines); ev.Kind != KindUsers || ev.Client != "" || ev.Rev != 2 {
 		t.Fatalf("users event: %+v", ev)
 	}
@@ -141,9 +136,8 @@ func TestEventsEndpoint(t *testing.T) {
 	if ev := nextEvent(t, lines); ev.Kind != KindScratch || ev.Scope != "global" || ev.Rev != 4 {
 		t.Fatalf("scratch event: %+v", ev)
 	}
-	uid := jsonNum(int64(u["id"].(float64)))
-	call(t, srv, "PUT", "/api/users/"+uid+"/scratch", map[string]string{"text": "mine"}, nil)
-	if ev := nextEvent(t, lines); ev.Kind != KindScratch || ev.Scope != "user:"+uid {
+	call(t, srv, "PUT", "/api/users/"+uid(u)+"/scratch", map[string]string{"text": "mine"}, nil)
+	if ev := nextEvent(t, lines); ev.Kind != KindScratch || ev.Scope != "user:"+uid(u) {
 		t.Fatalf("user scratch event: %+v", ev)
 	}
 
@@ -170,8 +164,7 @@ func TestScratchEndpoints(t *testing.T) {
 	if c := call(t, srv, "GET", "/api/scratch", nil, &sc); c != 200 || sc["text"] != "shared" {
 		t.Fatalf("get: %d %v", c, sc)
 	}
-	var u map[string]any
-	call(t, srv, "POST", "/api/users", map[string]any{"name": "Evan"}, &u)
+	u := addUser(t, srv, "Evan")
 	path := "/api/users/" + jsonNum(int64(u["id"].(float64))) + "/scratch"
 	if c := call(t, srv, "GET", path, nil, &sc); c != 200 || sc["text"] != "" {
 		t.Fatalf("user empty: %d %v", c, sc)

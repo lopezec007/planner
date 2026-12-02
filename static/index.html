@@ -5,32 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Planner</title>
-  <link rel="stylesheet" href="/css/app.css">
-  <link rel="stylesheet" href="/css/edit.css">
-  <link rel="stylesheet" href="/css/timeline.css">
-  <link rel="stylesheet" href="/css/matrix.css">
-  <link rel="stylesheet" href="/css/users.css">
-  <link rel="stylesheet" href="/css/settings.css">
-  <link rel="stylesheet" href="/css/search.css">
-  <link rel="stylesheet" href="/css/scratch.css">
+  <!-- Everything is linked relatively: the page is the same at / (the app
+       alone on a port) and under /planner/ (behind the Burrow portal).
+       _ui/ is Burrow's shared front end; the rest is Planner's own. -->
+  <link rel="stylesheet" href="_ui/css/tokens.css">
+  <link rel="stylesheet" href="_ui/css/base.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/edit.css">
+  <link rel="stylesheet" href="css/timeline.css">
+  <link rel="stylesheet" href="css/matrix.css">
+  <link rel="stylesheet" href="css/settings.css">
+  <link rel="stylesheet" href="css/search.css">
+  <link rel="stylesheet" href="css/scratch.css">
+  <!-- The icon is a tick (as is the one beside the name in the title bar): white on the app's blue here. -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%234e79a7'/><path d='M4 8.5l2.5 2.5L12 5.5' stroke='white' stroke-width='2' fill='none'/></svg>">
-  <script src="/vendor/marked.min.js"></script>
-  <script src="/vendor/purify.min.js"></script>
+  <script src="vendor/marked.min.js"></script>
+  <script src="vendor/purify.min.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <button type="button" class="icon-btn" id="btn-scratch" aria-label="Scratch pad" title="Scratch pad" aria-pressed="false">
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="1.5" width="11" height="13" rx="1.2"/><path d="M5.5 5.5h5M5.5 8.5h5M5.5 11.5h3"/></svg>
-    </button>
-    <button type="button" class="icon-btn" id="btn-settings" aria-label="Settings" title="Settings">&#9881;</button>
-    <div class="toolbar" id="toolbar"></div>
-    <div class="account" id="account"></div>
-  </header>
+  <!-- The shell (_ui/js/shell.js) fills the title bar. -->
+  <header class="topbar" id="topbar"></header>
+  <!-- The scratch pad (js/scratch.js) sits beside the page, whichever page it is. -->
   <div id="shell">
     <aside id="scratch" aria-label="Scratch pad" hidden></aside>
     <main id="main"></main>
   </div>
   <div id="toast" class="toast" hidden></div>
-  <script type="module" src="/js/app.js"></script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>

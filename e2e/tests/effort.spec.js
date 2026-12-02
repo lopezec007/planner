@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // The Effort column (a dropdown of the configured durations on task rows,
 // sums on parent rows and in the header) and the "Effort options" block in
@@ -56,7 +56,7 @@ test('a task picks its effort from the configured options; parents and the toolb
   await page.locator('.row.header [data-sort="effort"]').click();
   await expect(page.locator('.row.header [data-sort="effort"]')).toHaveAttribute('aria-sort', 'ascending');
   expect((await page.locator('.row.header').boundingBox()).height).toBe(36);
-  expect((await taskRow(page, 'Clean gutters').boundingBox()).height).toBe(36); // the select does not grow the row
+  expect((await taskRow(page, 'Clean gutters').boundingBox()).height).toBe(34); // the select does not grow the row
   const maintId = (await byTitle(request, 'Maintenance')).id;
   await expect.poll(() => page.locator(`.row.task[data-parent="${maintId}"] .title-text`).allTextContents())
     .toEqual(['Clean gutters', 'Replace HVAC filter', 'Fix fence post', 'Service lawnmower', 'Install smart thermostat']);
@@ -78,11 +78,11 @@ test('a task picks its effort from the configured options; parents and the toolb
   await expect(page.locator('#effort-total')).toHaveText('3h 30m');
   await expect(page.locator('.table.flat .row.task', { hasText: 'Clean gutters' }).locator('select[name=effort]')).toHaveValue('60');
   await page.locator('#btn-nested').click();
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   await expect(page.locator('.table.title-only')).toBeVisible();
   await expect(page.locator('select[name=effort]')).toHaveCount(0);
   await expect(page.locator('#effort-total')).toHaveText('3h 30m');
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
   // The column can be hidden from the Columns menu.
   await page.locator('#btn-columns').click();
   await page.locator('#columns-panel input[data-column=effort]').uncheck();

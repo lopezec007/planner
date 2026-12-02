@@ -1,7 +1,8 @@
 // First-run screen (also reached from Settings > Server > Change…): the
-// server address, a reachability probe against it, and the account to use
-// on this phone. The address is the only host the app ever talks to
-// (README "Network policy").
+// server address, the API token the server asks for (behind the Burrow
+// portal; a 1.x server on the LAN asks for none), a reachability probe
+// against it, and the account to use on this phone. The address is the only
+// host the app ever talks to (README "Network policy").
 package io.github.lopezec007.planner.ui.setup
 
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.lopezec007.planner.data.api.ApiException
 import io.github.lopezec007.planner.data.api.PlannerApi
 import io.github.lopezec007.planner.data.api.UserDto
 import io.github.lopezec007.planner.ui.PlannerViewModel
@@ -61,12 +66,10 @@ private sealed class Probe {
     data class Unreachable(val address: String) : Probe()
     /** Something answered, but not like a planner server. */
     data class Failed(val message: String) : Probe()
+    /** The server (the portal in front of it) wants an API token, or another one (401). */
+    data class Refused(val hadToken: Boolean) : Probe()
     data class Found(val version: String, val users: List<UserDto>) : Probe()
 }
-
-/** The stored base URL as something short to type: no "http://", no trailing slash. */
-private fun displayAddress(stored: String): String =
-    stored.trim().trimEnd('/').removePrefix("http://")
 
 @Composable
 fun SetupScreen(vm: PlannerViewModel, onDone: () -> Unit) {
@@ -74,30 +77,42 @@ fun SetupScreen(vm: PlannerViewModel, onDone: () -> Unit) {
     val p = prefs ?: return
     val scope = rememberCoroutineScope()
 
-    var address by remember { mutableStateOf(displayAddress(p.serverUrl)) }
+    var address by remember { mutableStateOf(PlannerApi.displayAddress(p.serverUrl, hasToken = p.apiToken.isNotEmpty())) }
+    var token by remember { mutableStateOf(p.apiToken) }
+    var showToken by remember { mutableStateOf(false) }
+    var tokenError by remember { mutableStateOf<String?>(null) }
     var parseError by remember { mutableStateOf<String?>(null) }
     var url by remember { mutableStateOf<HttpUrl?>(null) }
     var probe by remember { mutableStateOf<Probe>(Probe.Idle) }
     var accountId by remember { mutableStateOf(p.accountId) }
 
     fun connect() {
-        val parsed = PlannerApi.parseBaseUrl(address)
+        val cleanToken = PlannerApi.cleanToken(token)
+        if (cleanToken == null) {
+            tokenError = "A token has no spaces or line breaks in it"
+            return
+        }
+        tokenError = null
+        val parsed = PlannerApi.parseBaseUrl(address, hasToken = cleanToken.isNotEmpty())
         if (parsed == null) {
             parseError = "That does not look like a server address"
             return
         }
         parseError = null
         url = parsed
+        token = cleanToken
         probe = Probe.Running
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val api = PlannerApi(parsed)
+                    val api = PlannerApi(parsed, cleanToken)
                     val version = api.probe()
                     val users = api.listUsers()
                     Probe.Found(version.version, users)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: ApiException) {
+                    if (e.isUnauthorized) Probe.Refused(cleanToken.isNotEmpty()) else Probe.Failed(e.message ?: "HTTP ${e.code}")
                 } catch (e: IOException) {
                     val port = if (parsed.port != HttpUrl.defaultPort(parsed.scheme)) ":${parsed.port}" else ""
                     Probe.Unreachable(parsed.host + port)
@@ -111,7 +126,7 @@ fun SetupScreen(vm: PlannerViewModel, onDone: () -> Unit) {
 
     fun finish(id: Long?) {
         val u = url ?: return
-        vm.setServer(u.toString(), id)
+        vm.setServer(u.toString(), PlannerApi.cleanToken(token).orEmpty(), id)
         onDone()
     }
 
@@ -132,7 +147,8 @@ fun SetupScreen(vm: PlannerViewModel, onDone: () -> Unit) {
             Text("Planner", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Enter the address of your planner server. Examples: 10.8.0.1:8080 or planner.lan:8080",
+                "Enter the address of your planner server, with its path when it is behind Burrow, " +
+                    "and the API token made for it there. Example: https://burrow.example.com/planner",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
@@ -145,13 +161,46 @@ fun SetupScreen(vm: PlannerViewModel, onDone: () -> Unit) {
                     if (probe !is Probe.Running) probe = Probe.Idle
                 },
                 label = { Text("Server address") },
-                placeholder = { Text("host:port") },
+                placeholder = { Text("https://host/planner") },
                 singleLine = true,
                 isError = parseError != null,
                 supportingText = {
                     Text(parseError ?: "The app only ever talks to this address.")
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                enabled = probe !is Probe.Running,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(
+                value = token,
+                onValueChange = {
+                    token = it
+                    tokenError = null
+                    if (probe !is Probe.Running) probe = Probe.Idle
+                },
+                label = { Text("API token") },
+                singleLine = true,
+                isError = tokenError != null,
+                supportingText = {
+                    Text(
+                        tokenError ?: when {
+                            // What would be sent in the clear, said before it is.
+                            token.isNotBlank() && address.trim().startsWith("http://", ignoreCase = true) ->
+                                "With http:// the token is sent unencrypted."
+                            else -> "From Burrow's API tokens page, for the app planner. Blank for a server that asks for none."
+                        },
+                    )
+                },
+                visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Go,
+                ),
                 keyboardActions = KeyboardActions(onGo = { connect() }),
                 enabled = probe !is Probe.Running,
                 modifier = Modifier.fillMaxWidth(),
@@ -192,6 +241,22 @@ fun SetupScreen(vm: PlannerViewModel, onDone: () -> Unit) {
                         color = LocalPalette.current.subtle,
                         textAlign = TextAlign.Center,
                     )
+                }
+                is Probe.Refused -> {
+                    Text(
+                        if (s.hadToken) {
+                            "The server refused the API token. Check it against Burrow's API tokens page (it must be " +
+                                "one made for the app planner), and that the address ends in the planner's path."
+                        } else {
+                            "The server asks for an API token. Make one on Burrow's API tokens page for the app " +
+                                "planner and enter it above."
+                        },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { connect() }) { Text("Retry") }
                 }
                 is Probe.Failed -> {
                     Text(

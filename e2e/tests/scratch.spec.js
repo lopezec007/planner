@@ -1,19 +1,17 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, become, asSam, users, prefsOf, resetPrefs } from '../fixtures.js';
 
-// The scratch pad: a panel at the left with a Shared pane and the account's
+// The scratch pad: a panel at the left with a Shared pane and the user's
 // own pane, toggled from the title bar. Its state is a preference; the text
 // is saved as you type and shared live between browsers.
 
-const userByName = async (request, name) => (await (await request.get('/api/users')).json()).find((u) => u.name === name);
-const textOf = async (request, path) => (await (await request.get(path)).json()).text;
-const SCRATCH_PREFS = { scratch_open: '0', scratch_width: '320', scratch_split: '50', scratch_wrap: '1' };
+const textOf = async (api, path) => (await (await api.get(path)).json()).text;
 
 test.afterEach(async ({ request }) => {
+  const all = await users(request);
   await request.put('/api/scratch', { data: { text: '' } });
-  for (const u of await (await request.get('/api/users')).json()) {
-    await request.put(`/api/users/${u.id}/scratch`, { data: { text: '' } });
-    await request.patch(`/api/users/${u.id}/prefs`, { data: SCRATCH_PREFS });
-  }
+  await request.put(`/api/users/${all.Evan.id}/scratch`, { data: { text: '' } });
+  await asSam(request).put(`/api/users/${all.Sam.id}/scratch`, { data: { text: '' } });
+  await resetPrefs(asSam(request));
 });
 
 test('the toggle opens the panel, which stays open across a reload', async ({ page }) => {
@@ -27,9 +25,10 @@ test('the toggle opens the panel, which stays open across a reload', async ({ pa
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
   await expect(panel.locator('.scratch-name').first()).toHaveText('Shared');
   await expect(panel.locator('#scratch-global')).toBeVisible();
-  // No account picked: the lower pane is a note rather than a textarea.
-  await expect(panel.locator('#scratch-user-note')).toBeVisible();
-  await expect(panel.locator('#scratch-user')).toHaveCount(0);
+  // The lower pane is the logged-in user's own.
+  await expect(panel.locator('.scratch-name').nth(1)).toHaveText('Evan');
+  await expect(panel.locator('#scratch-user')).toBeVisible();
+  await expect(panel.locator('#scratch-user-note')).toHaveCount(0);
   // Left of the items, under the title bar, as tall as the window.
   const [p, m, top] = await Promise.all([panel.boundingBox(), page.locator('#main').boundingBox(), page.locator('.topbar').boundingBox()]);
   expect(p.x + p.width).toBeLessThanOrEqual(m.x + 1);
@@ -46,27 +45,35 @@ test('the toggle opens the panel, which stays open across a reload', async ({ pa
   await expect(page.locator('#scratch')).toBeHidden();
 });
 
-test('typing is saved and survives a reload; the account pane follows the account', async ({ page, request }) => {
-  const sam = await userByName(request, 'Sam');
+test('typing is saved and survives a reload; the lower pane is the user\'s own, the upper one everybody\'s', async ({ page, request }) => {
+  const { Evan: evan, Sam: sam } = await users(request);
   await page.goto('/#/all');
   await page.locator('#btn-scratch').click();
   const shared = page.locator('#scratch-global');
   await shared.fill('shared line 1\nshared line 2');
   await expect(page.locator('.scratch-pane').first().locator('.scratch-status')).toHaveText('Saved');
   await expect.poll(() => textOf(request, '/api/scratch')).toBe('shared line 1\nshared line 2');
+  await page.locator('#scratch-user').fill("Evan's notes");
+  await expect.poll(() => textOf(request, `/api/users/${evan.id}/scratch`)).toBe("Evan's notes");
 
-  // Pick an account: the panel follows Sam's own preferences (closed, so
-  // far) and the lower pane becomes Sam's pad.
-  await page.locator('#account-select').selectOption(String(sam.id));
+  await page.reload();
+  await expect(page.locator('#scratch-global')).toHaveValue('shared line 1\nshared line 2');
+  await expect(page.locator('#scratch-user')).toHaveValue("Evan's notes");
+
+  // Sam's browser: the panel follows Sam's own preferences (closed, so far),
+  // the lower pane is Sam's pad, and the shared text is the same.
+  await become(page, 'Sam');
+  await page.reload();
   await expect(page.locator('#scratch')).toBeHidden();
   await page.locator('#btn-scratch').click();
   await expect(page.locator('#scratch')).toBeVisible();
   await expect(page.locator('.scratch-pane').nth(1).locator('.scratch-name')).toHaveText('Sam');
+  await expect(page.locator('#scratch-global')).toHaveValue('shared line 1\nshared line 2');
   const own = page.locator('#scratch-user');
+  await expect(own).toHaveValue('');
   await own.fill("Sam's notes");
-  await expect.poll(() => textOf(request, `/api/users/${sam.id}/scratch`)).toBe("Sam's notes");
-  // The shared pane kept its text across the account switch.
-  await expect(shared).toHaveValue('shared line 1\nshared line 2');
+  await expect.poll(() => textOf(asSam(request), `/api/users/${sam.id}/scratch`)).toBe("Sam's notes");
+  expect(await textOf(request, `/api/users/${evan.id}/scratch`)).toBe("Evan's notes");
 
   await page.reload();
   await expect(page.locator('#scratch-global')).toHaveValue('shared line 1\nshared line 2');
@@ -102,21 +109,21 @@ test('two browsers see each other\'s text as it is typed, but not while editing 
 });
 
 test('the splitters resize the panel and the panes and persist; Wrap toggles line wrapping', async ({ page, request }) => {
-  const alex = await userByName(request, 'Alex');
   await page.goto('/#/all');
-  await page.locator('#account-select').selectOption(String(alex.id));
   await page.locator('#btn-scratch').click();
   const panel = page.locator('#scratch');
   await expect(panel).toBeVisible();
 
   // Width: drag the right edge.
+  // (Whole pixels: the browsers round a pointer position between two differently.)
   const v = await panel.locator('.scratch-vsplit').boundingBox();
-  await page.mouse.move(v.x + v.width / 2, v.y + 200);
+  const vx = Math.round(v.x + v.width / 2);
+  await page.mouse.move(vx, v.y + 200);
   await page.mouse.down();
-  await page.mouse.move(v.x + v.width / 2 + 130, v.y + 200, { steps: 5 });
+  await page.mouse.move(vx + 130, v.y + 200, { steps: 5 });
   await page.mouse.up();
   expect(Math.round((await panel.boundingBox()).width)).toBe(450);
-  await expect.poll(async () => (await (await request.get(`/api/users/${alex.id}/prefs`)).json()).scratch_width).toBe('450');
+  await expect.poll(async () => (await prefsOf(request)).scratch_width).toBe('450');
 
   // Split: drag the rule between the panes down.
   const before = await page.locator('.scratch-pane').first().boundingBox();
@@ -127,15 +134,14 @@ test('the splitters resize the panel and the panes and persist; Wrap toggles lin
   await page.mouse.up();
   const after = await page.locator('.scratch-pane').first().boundingBox();
   expect(after.height).toBeGreaterThan(before.height + 100);
-  const split = Number((await (await request.get(`/api/users/${alex.id}/prefs`)).json()).scratch_split);
-  expect(split).toBeGreaterThan(55);
+  await expect.poll(async () => Number((await prefsOf(request)).scratch_split)).toBeGreaterThan(55); // saved in the background
 
   // Wrap: on by default; off makes long lines scroll sideways.
   const ta = page.locator('#scratch-global');
   await expect(ta).toHaveCSS('white-space', 'pre-wrap');
   await page.locator('#scratch-wrap').uncheck();
   await expect(ta).toHaveCSS('white-space', 'pre');
-  await expect.poll(async () => (await (await request.get(`/api/users/${alex.id}/prefs`)).json()).scratch_wrap).toBe('0');
+  await expect.poll(async () => (await prefsOf(request)).scratch_wrap).toBe('0');
 
   await page.reload();
   await expect(page.locator('#scratch')).toBeVisible();
@@ -146,9 +152,14 @@ test('the splitters resize the panel and the panes and persist; Wrap toggles lin
   await expect(page.locator('#scratch-wrap')).not.toBeChecked();
 });
 
-test('the scratch API caps the text at 1 MiB and knows its users', async ({ request }) => {
+test('the scratch API caps the text at 1 MiB; a user\'s own pad is nobody else\'s', async ({ request }) => {
+  const { Evan: evan, Sam: sam } = await users(request);
   const r = await request.put('/api/scratch', { data: { text: 'x'.repeat(1024 * 1024 + 1) } });
   expect(r.status()).toBe(400);
   expect((await r.json()).error).toContain('1 MiB');
-  expect((await request.get('/api/users/99999/scratch')).status()).toBe(404);
+  expect((await request.get(`/api/users/${evan.id}/scratch`)).status()).toBe(200);
+  expect((await request.get(`/api/users/${sam.id}/scratch`)).status()).toBe(403);
+  expect((await request.put(`/api/users/${sam.id}/scratch`, { data: { text: 'not mine' } })).status()).toBe(403);
+  expect((await asSam(request).get(`/api/users/${evan.id}/scratch`)).status()).toBe(403);
+  expect((await request.get('/api/users/99999/scratch')).status()).toBe(403);
 });

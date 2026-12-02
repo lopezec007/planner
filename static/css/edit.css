@@ -29,19 +29,8 @@
 .table.title-only .row:hover .title .actions,
 .table.title-only .row:focus-within .title .actions { opacity: 1; }
 
-/* ---------- inline editing (every field is a live control) ---------- */
-.cell-input, .cell-select {
-  width: 100%;
-  min-width: 0;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 2px 4px;
-  font: inherit;
-  color: inherit;
-}
-.cell-input:hover, .cell-select:hover { border-color: var(--border); }
-.cell-input:focus, .cell-select:focus { outline: none; border-color: var(--accent); background: var(--bg); }
+/* ---------- inline editing (every field is a live control: Burrow's
+   .cell-input and .cell-select, base.css) ---------- */
 .title-input { font-weight: inherit; text-overflow: ellipsis; }
 .title-input::placeholder { color: var(--fg-muted); font-style: italic; }
 .row.parent .title-input { font-weight: 600; }
@@ -50,7 +39,6 @@
 .title-text:focus-visible { outline: 2px solid var(--accent); }
 .title-text.empty { color: var(--fg-muted); font-style: italic; }
 .row.closed .title-text { text-decoration: line-through; opacity: 0.8; }
-.cell-select { cursor: pointer; }
 .status .cell-select { padding: 1px 2px 2px; width: auto; max-width: 100%; font-size: 12px; line-height: normal; height: auto; appearance: none; -webkit-appearance: none; }
 .num-input {
   width: 36px; text-align: center; padding: 2px 0;
@@ -84,8 +72,8 @@
 
 /* New (unsaved) row and its detail row: tinted like the saved rows around
    them (see colors.js rowTint); an accent bar down the left marks them as
-   unsaved. A drop mark on the detail row (the end of a group) adds to it. */
-.row.new { box-shadow: inset 3px 0 0 0 var(--accent); }
+   unsaved (base.css .row.new). A drop mark on the detail row (the end of a
+   group) adds to it. */
 .row.new.drop-after { box-shadow: inset 3px 0 0 0 var(--accent), inset 0 -3px 0 0 var(--accent); }
 .new-key { font-style: italic; }
 
@@ -94,7 +82,7 @@
 .user-pick { display: flex; flex-wrap: nowrap; gap: 3px; padding: 0; overflow: hidden; }
 .user-pick { outline: none; }
 .user-pick .chip {
-  cursor: pointer; border: 2px solid transparent; opacity: 0.45; flex: 0 0 auto;
+  cursor: pointer; border: 2px solid transparent; opacity: 0.45; flex: 0 0 auto; max-width: none;
   padding: 0 5px; line-height: 18px; font: inherit; font-size: 12px; font-weight: 500;
 }
 .user-pick .chip:hover { opacity: 0.75; }
@@ -142,7 +130,7 @@
 .dep-pick-list {
   position: fixed; z-index: 60; overflow-y: auto; max-width: min(520px, calc(100vw - 16px));
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); font-size: 12.5px; font-weight: normal; white-space: nowrap;
+  box-shadow: var(--pop-shadow); font-size: 12.5px; font-weight: normal; white-space: nowrap;
 }
 .dep-pick-opt { display: flex; gap: 8px; align-items: baseline; padding: 4px 10px; cursor: pointer; }
 .dep-pick-opt.active { background: var(--bg-hover); }
@@ -163,8 +151,6 @@
 .chip-pick:hover { outline: 2px solid var(--border); }
 
 /* ---------- sortable column headers (see js/sort.js, table.js headerRow) ---------- */
-.row.header .sortable { cursor: pointer; user-select: none; gap: 3px; }
-.row.header .sortable:hover { color: var(--fg); }
 .row.header .sortable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row.header .sorted { color: var(--fg); }
 /* The arrow carries the sort position as a tiny badge right beneath it (a
@@ -188,7 +174,7 @@
    Nested separates groups with a gap above each Ongoing/Project row (see
    app.css); Flat has no parent rows, so a heavier rule above the first task
    of each parent shows where the next one begins. */
-.table.flat .row.task.group-start { border-top: 2px solid var(--border-strong); }
+.table.items.flat .row.task.group-start { border-top: 2px solid var(--border-strong); }
 
 /* ---------- reparent (move a task to another Ongoing/Project): the Move
    button becomes a compact search box that takes what room the actions

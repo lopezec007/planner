@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, become, asSam, prefsOf, resetPrefs, coreUsers, openView } from '../fixtures.js';
 
 // Icon groups for Nested/Flat and Wide/Narrow, the Columns popover under its
 // button, the "+" buttons and layout of the dependencies and attachments
@@ -38,11 +38,11 @@ test('Nested/Flat and Wide/Narrow/Columns are icon groups like the view switch',
   await expect(page.locator('#btn-wide')).toHaveClass(/active/);
   await page.locator('#btn-narrow').click();
   await expect(page.locator('.table-wrap')).toHaveClass(/constrained/);
-  await page.locator('button[data-view=matrix]').click();
+  await openView(page, 'matrix');
   await expect(page.locator('#btn-wide')).toBeDisabled();
   await expect(page.locator('#btn-narrow')).toBeDisabled();
   await expect(page.locator('#btn-narrow')).toHaveAttribute('title', /applies to the Table view/);
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
   await page.locator('#btn-wide').click();
   await expect(page.locator('.table-wrap')).not.toHaveClass(/constrained/);
 });
@@ -219,7 +219,7 @@ test('an Ongoing or Project gets a colour of its own from the Colour box of its 
     await page.keyboard.press('Escape');
 
     // Timeline: bars and bands by Ongoing / Project.
-    await page.locator('button[data-view=timeline]').click();
+    await openView(page, 'timeline');
     await expect(page.locator('#panel .timeline-canvas')).toBeVisible();
     expect(await page.locator('#timeline-color option').allTextContents()).toContain('Ongoing / Project');
     await page.locator('#timeline-color').selectOption('parent');
@@ -236,7 +236,7 @@ test('an Ongoing or Project gets a colour of its own from the Colour box of its 
     await expect(page.locator(`.table.title-only .row.description[data-desc-for="${kitchen.id}"] .color-block .color-swatch`)).toBeVisible();
 
     // Matrix: points by Ongoing / Project.
-    await page.locator('button[data-view=matrix]').click();
+    await openView(page, 'matrix');
     await expect(page.locator('.matrix-plot')).toBeVisible();
     const sel = page.locator('#matrix-color');
     await expect(sel).toHaveValue('assignee');
@@ -254,7 +254,7 @@ test('an Ongoing or Project gets a colour of its own from the Colour box of its 
     expect(plot.y + plot.height).toBeLessThanOrEqual(900); // the picker above the plot does not push it off screen
 
     // Back to the type colour from the popover.
-    await page.locator('button[data-view=table]').click();
+    await openView(page, 'table');
     await kDetail().locator('.color-swatch').click();
     await page.locator('.color-pop .color-none').click();
     await expect.poll(async () => (await byTitle(request, 'Kitchen remodel')).color).toBe('');
@@ -320,8 +320,8 @@ test('the item colour is validated by the API and tasks cannot have one', async 
   expect(ok.status()).toBe(200);
   expect((await ok.json()).color).toBe('#112233');
   expect((await (await request.patch(`/api/items/${garden.id}`, { data: { color: '' } })).json()).color).toBe('');
-  const alex = (await (await request.get('/api/users')).json()).find((u) => u.name === 'Alex');
-  const prefs = `/api/users/${alex.id}/prefs`;
+  const me = (await (await request.get('/api/me')).json()).user;
+  const prefs = `/api/users/${me.id}/prefs`;
   expect((await request.patch(prefs, { data: { parent_colors: 'own' } })).status()).toBe(400);
   expect((await request.patch(prefs, { data: { task_colors: 'parent', point_color: 'parent', bar_color: 'parent', parent_colors: 'type' } })).status()).toBe(200);
   const got = await (await request.get(prefs)).json();
@@ -386,11 +386,11 @@ test('user chips carry a short label edited in Settings; the picker shows chips 
 
     // Edit the label in Settings (max 3 characters), it shows on every chip.
     await page.goto('/#/settings');
-    const evanRow = page.locator('.user-row:not(.header)', { has: page.locator('.user-name[value="Evan"]') });
+    const evanRow = page.locator('.user-row[data-name="Evan"]');
     await expect(evanRow.locator('.user-short')).toHaveAttribute('maxlength', '3');
     await evanRow.locator('.user-short').fill('EL');
     await evanRow.locator('.user-short').press('Enter');
-    await expect(evanRow.locator('.chip')).toHaveText('EL');
+    await expect(evanRow.locator('.chip.colored')).toHaveText('EL');
     await expect.poll(async () => (await (await request.get('/api/users')).json()).find((u) => u.name === 'Evan').short).toBe('EL');
     await evanRow.locator('.user-short').fill('   ');
     await evanRow.locator('.user-short').press('Enter');
@@ -400,9 +400,10 @@ test('user chips carry a short label edited in Settings; the picker shows chips 
     await page.goto('/#/all');
     await expect(page.locator('.row.task', { hasText: 'Clean gutters' }).locator('.chip-pick[data-name=owner]')).toHaveText('EL');
 
-    // A fourth user no longer fits: the picker becomes the dropdown.
-    fourth = await (await request.post('/api/users', { data: { name: 'Quentin' } })).json();
-    expect(fourth.short).toBe('Que');
+    // A fourth user no longer fits: the picker becomes the dropdown. (Users
+    // are added in the portal; its label starts as the first three letters.)
+    fourth = coreUsers.add('Quentin');
+    expect((await (await request.get('/api/users')).json()).find((u) => u.id === fourth).short).toBe('Que');
     await page.reload();
     await page.locator('.row.task', { hasText: 'Clean gutters' }).locator('.chip-pick[data-name=assignee]').click();
     const r2 = page.locator('.row.task', { hasText: 'Clean gutters' });
@@ -411,16 +412,16 @@ test('user chips carry a short label edited in Settings; the picker shows chips 
     await expect(r2.locator('select[name=assignee] option')).toHaveText(['—', 'Alex', 'Evan', 'Quentin', 'Sam']); // full names in the dropdown
   } finally {
     await request.patch(`/api/users/${evan.id}`, { data: { short: evan.short } });
-    if (fourth) await request.delete(`/api/users/${fourth.id}`);
+    if (fourth) coreUsers.remove('Quentin');
   }
 });
 
-test('filter settings persist across reloads and follow the account', async ({ page, request, browser }) => {
+test('filter settings persist across reloads and follow the user', async ({ page, request, browser }) => {
   const sam = (await (await request.get('/api/users')).json()).find((u) => u.name === 'Sam');
   try {
     await page.goto('/#/');
     await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('aria-pressed', 'true');
-    // Browser (no account): Backlog instead of Active, plus an owner filter, then reload.
+    // Evan: Backlog instead of Active, plus an owner filter, then reload.
     await page.locator('.search-preset[data-preset=active]').click();
     await page.locator('.search-preset[data-preset=backlog]').click();
     await page.locator('#btn-filters').click();
@@ -438,26 +439,30 @@ test('filter settings persist across reloads and follow the account', async ({ p
     await page.goto('/#/');
     await page.reload();
     await expect(page.locator('.search-preset[data-preset=ideas]')).toHaveAttribute('aria-pressed', 'true');
-    // Sam's account starts from its own (default) filters; a change is saved to the server.
-    await page.locator('#account-select').selectOption(String(sam.id));
+    // Sam starts from Sam's own (default) filters; a change is saved to the server.
+    await become(page, 'Sam');
+    await page.goto('/#/');
+    await page.reload();
+    await expect(page.locator('#user-menu')).toHaveText('Sam');
     await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('aria-pressed', 'true');
     await page.locator('.search-preset[data-preset=active]').click();
     await page.locator('.search-preset[data-preset=backlog]').click();
-    await expect.poll(async () => JSON.parse((await (await request.get(`/api/users/${sam.id}/prefs`)).json()).filters).statuses).toEqual(['backlog']);
-    const other = await browser.newContext({ baseURL: process.env.PLANNER_E2E_BASE });
+    await expect.poll(async () => JSON.parse((await prefsOf(asSam(request))).filters).statuses).toEqual(['backlog']);
+    // Sam in another browser gets them; Evan's are still Evan's.
+    const other = await browser.newContext({ baseURL: process.env.PLANNER_E2E_SAM_BASE });
     const p2 = await other.newPage();
     await p2.goto('/#/');
-    await p2.locator('#account-select').selectOption(String(sam.id));
     await expect(p2.locator('.search-preset[data-preset=backlog]')).toHaveAttribute('aria-pressed', 'true');
     await other.close();
+    expect(JSON.parse((await prefsOf(request)).filters).statuses).toEqual(['idea']);
     // Clear is remembered too.
     await page.locator('#btn-search-clear').click();
     await page.reload();
-    await expect(page.locator('#account-select')).toHaveValue(String(sam.id));
+    await expect(page.locator('#user-menu')).toHaveText('Sam');
     await expect(page.locator('#btn-search-clear')).toBeDisabled();
     await expect(page.locator('.search-preset[aria-pressed=true]')).toHaveCount(0);
   } finally {
-    await request.patch(`/api/users/${sam.id}/prefs`, { data: { filters: '' } });
+    await resetPrefs(asSam(request));
   }
 });
 

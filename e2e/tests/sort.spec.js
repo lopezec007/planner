@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 
 // Column sorting (headers clicked in order build a multi-column sort), the
 // Sort menu with its User-defined reset, "blocked items last" and "done /
@@ -61,7 +61,7 @@ test('headers clicked in sequence build a multi-column sort, shown in the menu a
   await page.locator('#sort-panel .sort-item').nth(1).locator('.sort-dir').click();
   await expect.poll(() => taskTitles(page, kitchen.id)).toEqual(['Demo old cabinets', 'Order countertops', 'Paint walls', 'Electrical rough-in', 'Choose backsplash']);
 
-  // Survives a reload (a browser preference with no account picked).
+  // Survives a reload (a preference of the user's, kept on the server).
   await page.reload();
   await expect.poll(() => taskTitles(page, kitchen.id)).toEqual(['Demo old cabinets', 'Order countertops', 'Paint walls', 'Electrical rough-in', 'Choose backsplash']);
   await expect(header(page, 'title')).toHaveAttribute('aria-sort', 'descending');
@@ -85,11 +85,14 @@ test('blocked items last applies whatever the sort, to tasks and to parents', as
   expect(parents[parents.length - 1]).toBe('Spring garden');
   await expect(page.locator('.drag-handle[draggable]')).toHaveCount(0);
   // Combined with a column sort: urgency descending in Finance would put Pay insurance (10) first, but it stays last.
+  await page.keyboard.press('Escape'); // the open Sort menu hangs over that header
+  await expect(page.locator('#sort-panel')).toBeHidden();
   await header(page, 'urgency').click(); // descending at once
   await expect.poll(() => taskTitles(page, fin.id)).toEqual(['Review budget', 'Pay insurance']);
   await page.locator('#btn-sort').click();
   await page.locator('#sort-blocked-last').uncheck();
   await expect.poll(() => taskTitles(page, fin.id)).toEqual(['Pay insurance', 'Review budget']);
+  await page.keyboard.press('Escape');
   await header(page, 'urgency').click(); // ascending
   await header(page, 'urgency').click(); // off
   await expect(page.locator('#sort-badge')).toHaveCount(0);
@@ -123,6 +126,8 @@ test('done / cancelled items last sinks closed items, alone and below the blocke
   await expect.poll(() => taskTitles(page, kitchen.id)).toEqual(['Demo old cabinets', 'Order countertops', 'Choose backsplash', 'Electrical rough-in', 'Paint walls']);
   // Both with a column sort: each band keeps the sort (importance descending: Order 9, Electrical 7, Paint 4; Demo 8, Choose 2).
   await page.locator('#sort-closed-last').check();
+  await page.keyboard.press('Escape'); // the open Sort menu hangs over that header
+  await expect(page.locator('#sort-panel')).toBeHidden();
   await header(page, 'importance').click();
   await expect.poll(() => taskTitles(page, kitchen.id)).toEqual(['Order countertops', 'Electrical rough-in', 'Paint walls', 'Demo old cabinets', 'Choose backsplash']);
   await header(page, 'importance').click(); // ascending: Order 9 | Paint 4, Electrical 7 (blocked) | Choose 2, Demo 8 (closed)

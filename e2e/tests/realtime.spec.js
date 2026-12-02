@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 
 // Live updates: the server announces every change on /api/events and a page
 // reloads itself when another client changed something, unless an edit is in

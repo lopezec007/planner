@@ -1,11 +1,18 @@
-// Thin fetch wrappers around the JSON API. Every function returns a promise
-// that rejects with an Error whose message is the server's error text.
+// Thin wrappers around the JSON API, on Burrow's shared fetch wrapper
+// (../_ui/js/api.js). Every function returns a promise that rejects with an
+// Error whose message is the server's error text (err.status has the HTTP
+// status). A 401 means the portal's session is over: the wrapper sends the
+// browser to the portal's login, which comes back here afterwards.
+//
+// Paths are relative ("api/items"): the page is at the app's root whether
+// that is / (the app alone on a port) or /planner/ (behind the portal).
 //
 // Item mutations are tracked for undo (Ctrl+Z): each records an inverse
 // operation on an in-memory stack scoped to this browser session (the last
 // UNDO_MAX changes). `undo()` pops and runs one inverse; `group()` merges the
 // records made inside a callback into a single undo step.
 
+import { makeReq } from '../_ui/js/api.js';
 import { state } from './state.js';
 
 // This page's id, sent with every request as X-Planner-Client. The server
@@ -15,66 +22,53 @@ export const clientId = (typeof crypto !== 'undefined' && crypto.randomUUID)
   ? crypto.randomUUID()
   : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-async function req(method, path, body) {
-  const opts = { method, headers: { 'X-Planner-Client': clientId } };
-  if (body instanceof FormData) {
-    opts.body = body; // the browser sets the multipart boundary
-  } else if (body !== undefined) {
-    opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
-  }
-  const res = await fetch(path, opts);
-  if (res.status === 204) return null;
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `${method} ${path} failed (${res.status})`);
-  return data;
-}
+const req = makeReq('Planner', { headers: () => ({ 'X-Planner-Client': clientId }) });
 
 const raw = {
-  listUsers: () => req('GET', '/api/users'),
-  createUser: (body) => req('POST', '/api/users', body),
-  updateUser: (id, body) => req('PATCH', `/api/users/${id}`, body),
-  deleteUser: (id) => req('DELETE', `/api/users/${id}`),
+  // The users are Burrow's (name, colour, who is virtual); Planner keeps each
+  // one's chip label and key, which is all a PATCH takes: {short?, hotkey?}.
+  listUsers: () => req('GET', 'api/users'),
+  updateUser: (id, body) => req('PATCH', `api/users/${id}`, body),
   // Per-user preferences (see prefs.js): {key: value}; PATCH returns the full map
-  getUserPrefs: (id) => req('GET', `/api/users/${id}/prefs`),
-  updateUserPrefs: (id, body) => req('PATCH', `/api/users/${id}/prefs`, body),
+  getUserPrefs: (id) => req('GET', `api/users/${id}/prefs`),
+  updateUserPrefs: (id, body) => req('PATCH', `api/users/${id}/prefs`, body),
 
-  listItems: () => req('GET', '/api/items'),
-  getItem: (id) => req('GET', `/api/items/${id}`),
+  listItems: () => req('GET', 'api/items'),
+  getItem: (id) => req('GET', `api/items/${id}`),
   // body: {type, title, parent_id?, status?, ...}
-  createItem: (body) => req('POST', '/api/items', body),
+  createItem: (body) => req('POST', 'api/items', body),
   // body: partial fields; explicit null clears nullable fields
-  updateItem: (id, body) => req('PATCH', `/api/items/${id}`, body),
-  deleteItem: (id) => req('DELETE', `/api/items/${id}`),
-  history: (id) => req('GET', `/api/items/${id}/history`),
+  updateItem: (id, body) => req('PATCH', `api/items/${id}`, body),
+  deleteItem: (id) => req('DELETE', `api/items/${id}`),
+  history: (id) => req('GET', `api/items/${id}/history`),
   // ids: sibling item ids in the desired order
-  reorder: (ids) => req('PUT', '/api/order', { ids }),
+  reorder: (ids) => req('PUT', 'api/order', { ids }),
 
-  addDependency: (blockerId, blockedId) => req('POST', '/api/dependencies', { blocker_id: blockerId, blocked_id: blockedId }),
-  removeDependency: (blockerId, blockedId) => req('DELETE', `/api/dependencies/${blockerId}/${blockedId}`),
+  addDependency: (blockerId, blockedId) => req('POST', 'api/dependencies', { blocker_id: blockerId, blocked_id: blockedId }),
+  removeDependency: (blockerId, blockedId) => req('DELETE', `api/dependencies/${blockerId}/${blockedId}`),
 
-  restoreItem: (id) => req('POST', `/api/items/${id}/restore`),
+  restoreItem: (id) => req('POST', `api/items/${id}/restore`),
 
   // Attachments: files stored with an item. Upload takes File objects and
-  // returns the created metadata; the bytes are at /api/attachments/{id}.
-  listAttachments: (itemId) => req('GET', `/api/items/${itemId}/attachments`),
+  // returns the created metadata; the bytes are at api/attachments/{id}.
+  listAttachments: (itemId) => req('GET', `api/items/${itemId}/attachments`),
   uploadAttachments: (itemId, files) => {
     const form = new FormData();
     for (const f of files) form.append('file', f, f.name);
-    return req('POST', `/api/items/${itemId}/attachments`, form);
+    return req('POST', `api/items/${itemId}/attachments`, form);
   },
-  deleteAttachment: (id) => req('DELETE', `/api/attachments/${id}`),
-  restoreAttachment: (id) => req('POST', `/api/attachments/${id}/restore`),
-  getVersion: () => req('GET', '/api/version'),
+  deleteAttachment: (id) => req('DELETE', `api/attachments/${id}`),
+  restoreAttachment: (id) => req('POST', `api/attachments/${id}/restore`),
+  getVersion: () => req('GET', 'api/version'),
   // Scratch pad (scratch.js): {text, updated_at} for the shared pane and a
   // user's own; PUT replaces the text and returns the same shape.
-  getScratch: () => req('GET', '/api/scratch'),
-  putScratch: (text) => req('PUT', '/api/scratch', { text }),
-  getUserScratch: (id) => req('GET', `/api/users/${id}/scratch`),
-  putUserScratch: (id, text) => req('PUT', `/api/users/${id}/scratch`, { text }),
-  getSettings: () => req('GET', '/api/settings'),
+  getScratch: () => req('GET', 'api/scratch'),
+  putScratch: (text) => req('PUT', 'api/scratch', { text }),
+  getUserScratch: (id) => req('GET', `api/users/${id}/scratch`),
+  putUserScratch: (id, text) => req('PUT', `api/users/${id}/scratch`, { text }),
+  getSettings: () => req('GET', 'api/settings'),
   // body: {key: value, ...}; returns the full settings
-  updateSettings: (body) => req('PATCH', '/api/settings', body),
+  updateSettings: (body) => req('PATCH', 'api/settings', body),
 };
 
 // ---- undo ----

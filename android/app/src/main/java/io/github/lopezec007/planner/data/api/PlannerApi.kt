@@ -1,7 +1,8 @@
 // The server's JSON API over OkHttp. Every network request of the app goes
 // through here, to the one base URL the user configured (README: "Network
-// policy"). Network failures surface as IOException, HTTP errors as
-// ApiException; callers decide what is retryable.
+// policy"), carrying the API token when one is set (BearerAuth). Network
+// failures surface as IOException, HTTP errors as ApiException; callers
+// decide what is retryable.
 package io.github.lopezec007.planner.data.api
 
 import io.github.lopezec007.planner.data.model.ScratchScope
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -34,17 +36,56 @@ import java.util.concurrent.TimeUnit
 class ApiException(val code: Int, message: String) : Exception(message) {
     /** 4xx: the request itself is wrong and will not succeed on retry. */
     val isClientError get() = code in 400..499
+
+    /**
+     * 401: the server (the Burrow portal in front of it) does not know who
+     * is asking: the API token is missing, mistyped or was deleted. Nothing
+     * is wrong with the request itself; it will succeed once the token is.
+     */
+    val isUnauthorized get() = code == 401
+
+    /**
+     * 502 to 504: the portal answered, but the planner behind it did not
+     * (it is restarting, or being updated). As good as offline.
+     */
+    val isGatewayError get() = code in 502..504
+
+    companion object {
+        const val TOKEN_REFUSED = "the server refused the API token"
+        const val TOKEN_MISSING = "the server asks for an API token"
+    }
 }
 
-class PlannerApi(val baseUrl: HttpUrl, client: OkHttpClient? = null) {
+/**
+ * Adds "Authorization: Bearer <token>" to every request. With no token
+ * nothing is added, which is what a 1.x server on the LAN expects. (When a
+ * redirect leads to another host or scheme, OkHttp drops the header itself.)
+ */
+class BearerAuth(token: String) : Interceptor {
+    private val header: String? = PlannerApi.cleanToken(token)?.takeIf { it.isNotEmpty() }?.let { "Bearer $it" }
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val h = header ?: return chain.proceed(chain.request())
+        return chain.proceed(chain.request().newBuilder().header("Authorization", h).build())
+    }
+}
+
+class PlannerApi(val baseUrl: HttpUrl, token: String = "", client: OkHttpClient? = null) {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    private val client: OkHttpClient = client ?: OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
-        .build()
+    /** Whether requests carry an API token (decides how a 401 is worded). */
+    private val hasToken = !cleanToken(token).isNullOrEmpty()
+
+    // Every request of this class goes through this one client (the probe's
+    // is derived from it), so the token is on all of them.
+    private val client: OkHttpClient = (
+        client ?: OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .build()
+        ).newBuilder().addInterceptor(BearerAuth(token)).build()
 
     /** A client with short timeouts for the reachability probe. */
     private val probeClient: OkHttpClient by lazy {
@@ -57,16 +98,43 @@ class PlannerApi(val baseUrl: HttpUrl, client: OkHttpClient? = null) {
     companion object {
         /**
          * Builds the base URL from what the user typed: "10.0.0.2:8080",
-         * "http://planner.lan/", "planner:8080". Returns null when it cannot
-         * be parsed. Only http and https are accepted.
+         * "http://planner.lan/", "planner:8080", or, behind the Burrow
+         * portal, an address with the app's path:
+         * "https://burrow.example.com/planner". Returns null when it cannot
+         * be parsed. Only http and https are accepted. An address typed
+         * without a scheme is http, unless there is a token to send
+         * ([hasToken]): a token is not sent in the clear unless "http://"
+         * was typed on purpose.
          */
-        fun parseBaseUrl(text: String): HttpUrl? {
+        fun parseBaseUrl(text: String, hasToken: Boolean = false): HttpUrl? {
             var s = text.trim().trimEnd('/')
             if (s.isEmpty()) return null
-            if (!s.contains("://")) s = "http://$s"
+            if (!s.contains("://")) s = (if (hasToken) "https://" else "http://") + s
             val url = s.toHttpUrlOrNull() ?: return null
             if (url.scheme != "http" && url.scheme != "https") return null
+            if (url.query != null || url.fragment != null || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
             return url.newBuilder().addPathSegment("").build() // trailing slash
+        }
+
+        /**
+         * The stored base URL as something short to type, and such that
+         * [parseBaseUrl] with the same [hasToken] gives it back: no trailing
+         * slash, and no "http://" when that is what an address without a
+         * scheme means (no token). "https://" always shows.
+         */
+        fun displayAddress(stored: String, hasToken: Boolean = false): String {
+            val s = stored.trim().trimEnd('/')
+            return if (hasToken) s else s.removePrefix("http://")
+        }
+
+        /**
+         * The API token as typed or pasted, without the white space around
+         * it; "" for none. Null when it could not be sent as a header (a
+         * space or line break inside, or anything but printable ASCII).
+         */
+        fun cleanToken(text: String): String? {
+            val t = text.trim()
+            return if (t.all { it.code in 0x21..0x7e }) t else null
         }
     }
 
@@ -84,7 +152,10 @@ class PlannerApi(val baseUrl: HttpUrl, client: OkHttpClient? = null) {
         if (!res.isSuccessful) {
             val body = try { res.body?.string().orEmpty() } catch (_: IOException) { "" }
             res.close()
-            val msg = try {
+            val msg = if (res.code == 401) {
+                // The portal's own words ("not logged in") are about browsers.
+                if (hasToken) ApiException.TOKEN_REFUSED else ApiException.TOKEN_MISSING
+            } else try {
                 json.decodeFromString<ErrorDto>(body).error.ifBlank { "HTTP ${res.code}" }
             } catch (_: Exception) {
                 "HTTP ${res.code}"
@@ -118,16 +189,14 @@ class PlannerApi(val baseUrl: HttpUrl, client: OkHttpClient? = null) {
 
     // ---- users
 
+    // Users are Burrow's: the server lists them, and only what is Planner's
+    // own about one (the chip label) can be changed here.
+
     suspend fun listUsers(): List<UserDto> = call(Request.Builder().url(url("users")).get().build())
 
-    suspend fun createUser(body: JsonObject): UserDto =
-        call(Request.Builder().url(url("users")).post(jsonBody(body)).build())
-
+    /** PATCH /api/users/{id}; [body] may hold "short" only (name and color are refused, 405). */
     suspend fun updateUser(id: Long, body: JsonObject): UserDto =
         call(Request.Builder().url(url("users", id.toString())).patch(jsonBody(body)).build())
-
-    suspend fun deleteUser(id: Long) =
-        callUnit(Request.Builder().url(url("users", id.toString())).delete().build())
 
     // ---- items
 

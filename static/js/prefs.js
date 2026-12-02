@@ -1,19 +1,17 @@
 // Per-user preferences (view, Flat, Narrow, collapsed parents, sort, bar
-// colours, colour-coding by Ongoing/Project...) and the "account" they belong to.
+// colours, colour-coding by Ongoing/Project, the filters, the scratch pad's
+// shape...).
 //
-// There is no authentication: the account is simply the user picked in the
-// account menu at the right of the title bar, remembered per browser in
-// localStorage; a browser that has not picked anyone yet gets the first
-// user (app.js). With an account selected, preferences live on the server
-// (GET/PATCH /api/users/{id}/prefs) so they follow the user to any browser;
-// with no account (there are no users yet) they live in this browser's
-// localStorage only.
+// They belong to whoever is logged in to Burrow (the shell's current user)
+// and live on the server (GET/PATCH api/users/{id}/prefs), so they follow the
+// user to any browser. Only when they cannot be loaded does the page fall
+// back to values kept in this browser's localStorage, so it stays usable.
 //
-//   await prefs.load(accountId)    load the account's values (null = this browser)
+//   await prefs.load(userId)       load the user's values (null = this browser's)
 //   prefs.get(key)                 current value (string; defaults applied)
 //   prefs.getJSON(key)             parsed JSON value (defaults applied)
 //   await prefs.set(key, value)    persist one value (string or JSON-able)
-//   prefs.account                  the current account id, or null
+//   prefs.account                  the user they are loaded for, or null
 //
 // Values are strings on the wire, like app settings. Saving never blocks the
 // UI: the in-memory value changes at once and the write happens afterwards;
@@ -23,7 +21,7 @@ import { api } from './api.js';
 import { toast } from './util.js';
 
 export const PREF_DEFAULTS = {
-  view: 'table',          // table | timeline | matrix
+  view: 'table',          // table | timeline | matrix: the view the page opens on (the last one shown)
   narrow: '0',            // 0 | 1: constrain the table width on wide screens
   multicol: '0',          // 0 | 1: the table continues in further columns beside the first when the window has room
   multicol_count: 'auto', // how many: auto (as many as fit) | 2..6 (as far as the window has room for them)
@@ -51,44 +49,17 @@ export const PREF_DEFAULTS = {
   scratch_wrap: '1',
 };
 
-const ACCOUNT_KEY = 'planner.account';
 const LOCAL_PREFIX = 'planner.pref.';
-// Before accounts existed these keys held the same values for the browser.
-const LEGACY_KEYS = { view: 'planner.view', narrow: 'planner.narrow', flat: 'planner.flat', collapsed: 'planner.collapsed' };
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
-  remove(k) { try { localStorage.removeItem(k); } catch {} },
 };
 
-/** Filters kept in this browser from before the Validating status existed:
- *  where they show In-Progress they now show Validating too (it behaves like
- *  In-Progress), once. The server does the same for the accounts' filters. */
-const VALIDATING_FLAG = 'planner.migrated.validating';
-function addValidatingToLocalFilters() {
-  if (store.get(VALIDATING_FLAG)) return;
-  store.set(VALIDATING_FLAG, '1');
-  const raw = store.get(`${LOCAL_PREFIX}filters`);
-  if (!raw) return;
-  try {
-    const f = JSON.parse(raw);
-    const at = Array.isArray(f.statuses) ? f.statuses.indexOf('in-progress') : -1;
-    if (at < 0 || f.statuses.includes('validating')) return;
-    f.statuses.splice(at + 1, 0, 'validating');
-    store.set(`${LOCAL_PREFIX}filters`, JSON.stringify(f));
-  } catch {}
-}
-
 function localValues() {
-  addValidatingToLocalFilters();
   const out = {};
   for (const key of Object.keys(PREF_DEFAULTS)) {
-    let v = store.get(LOCAL_PREFIX + key);
-    if (v == null && LEGACY_KEYS[key]) {
-      v = store.get(LEGACY_KEYS[key]);
-      if (v != null) { store.set(LOCAL_PREFIX + key, v); store.remove(LEGACY_KEYS[key]); }
-    }
+    const v = store.get(LOCAL_PREFIX + key);
     if (v != null) out[key] = v;
   }
   return out;
@@ -98,28 +69,10 @@ export const prefs = {
   account: null,
   values: {},
 
-  /** The account remembered for this browser: a user id; undefined when
-   *  nothing was remembered yet (app.js then picks the first user); null
-   *  when the browser was told to keep its preferences to itself (an empty
-   *  value, which the menu cannot set but a test harness can). */
-  rememberedAccount() {
-    const v = store.get(ACCOUNT_KEY);
-    if (v == null) return undefined;
-    return v ? Number(v) : null;
-  },
-
-  /** Load the preferences of `accountId` (null: this browser's) and make it
-   *  current. The remembered account is left as it was when loading the
-   *  browser's own values, so a user who no longer exists (or none yet) is
-   *  replaced by the first one next time. */
-  async load(accountId) {
-    this.account = accountId ?? null;
-    if (this.account == null) {
-      this.values = localValues();
-      return;
-    }
-    store.set(ACCOUNT_KEY, String(this.account));
-    this.values = await api.getUserPrefs(this.account);
+  /** Load the preferences of user `userId` (null: this browser's own). */
+  async load(userId) {
+    this.account = userId ?? null;
+    this.values = this.account == null ? localValues() : await api.getUserPrefs(this.account);
   },
 
   get(key) {

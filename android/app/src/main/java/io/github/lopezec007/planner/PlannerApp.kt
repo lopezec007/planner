@@ -26,16 +26,17 @@ class Graph(app: Application) {
     val db = PlannerDatabase.build(app)
     val outbox = Outbox(app)
 
-    /** The API for the configured server; rebuilt when the address changes. */
+    /** The API for the configured server; rebuilt when the address or the API token changes. */
     @Volatile private var api: PlannerApi? = null
-    @Volatile private var apiUrl: String = ""
+    @Volatile private var apiKey: Pair<String, String> = "" to ""
 
     fun api(): PlannerApi? = api
 
-    private fun setServer(url: String) {
-        if (url == apiUrl) return
-        apiUrl = url
-        api = PlannerApi.parseBaseUrl(url)?.let { PlannerApi(it) }
+    private fun setServer(url: String, token: String) {
+        if (url to token == apiKey) return
+        apiKey = url to token
+        // The stored address always has its scheme, so nothing is guessed here.
+        api = PlannerApi.parseBaseUrl(url)?.let { PlannerApi(it, token) }
     }
 
     val syncEngine = SyncEngine(db, { api })
@@ -45,8 +46,8 @@ class Graph(app: Application) {
 
     init {
         scope.launch {
-            prefs.flow.map { it.serverUrl }.distinctUntilChanged().collect { url ->
-                setServer(url)
+            prefs.flow.map { it.serverUrl to it.apiToken }.distinctUntilChanged().collect { (url, token) ->
+                setServer(url, token)
                 if (url.isNotBlank()) {
                     scheduler.ensurePeriodic()
                     scheduler.requestNow()

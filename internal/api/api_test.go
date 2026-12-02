@@ -9,25 +9,86 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
-	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/lopezec007/burrow/app"
+
 	"planner/internal/store"
+	"planner/internal/testdb"
 )
 
+// asHeader is how a test request says whom the stand-in portal (setup)
+// should say it is from: a user's id for that user's session, "token" for an
+// API token (the default: a token may do everything, as every client of
+// Planner 1.x could), "nobody" for no identity at all.
+const asHeader = "X-Test-As"
+
+// setup serves the API over a fresh database, behind a handler that does
+// what the portal does in front of an app: it drops any X-Burrow-* header
+// the client sent and adds its own saying who is asking.
 func setup(t *testing.T) *httptest.Server {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	srv := httptest.NewServer(Handler(st))
-	t.Cleanup(srv.Close)
+	srv, _ := setupServer(t)
 	return srv
 }
+
+// pools has the database of each test server, for addUser.
+var pools sync.Map
+
+func setupServer(t *testing.T) (*httptest.Server, *Server) {
+	t.Helper()
+	st := testdb.New(t)
+	s := New(st)
+	s.Info = Info{Version: "9.9.9", Date: "2026-12-01", Build: "test"}
+	api := s.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		who := r.Header.Get(asHeader)
+		for k := range r.Header {
+			if strings.HasPrefix(k, "X-Burrow-") || k == asHeader {
+				r.Header.Del(k)
+			}
+		}
+		switch who {
+		case "nobody":
+		case "", "token":
+			r.Header.Set(app.HeaderAuth, app.AuthToken)
+			r.Header.Set(app.HeaderToken, "phone")
+		default:
+			r.Header.Set(app.HeaderAuth, app.AuthSession)
+			r.Header.Set(app.HeaderUser, who)
+		}
+		api.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	pools.Store(srv, st)
+	t.Cleanup(func() { pools.Delete(srv) })
+	return srv, s
+}
+
+// addUser adds a user as the portal would and returns them as GET
+// /api/users lists them.
+func addUser(t *testing.T, srv *httptest.Server, name string) map[string]any {
+	t.Helper()
+	st, _ := pools.Load(srv)
+	id := testdb.AddUser(t, st.(*store.Store).Pool, name)
+	var us []map[string]any
+	if c := call(t, srv, "GET", "/api/users", nil, &us); c != 200 {
+		t.Fatalf("list users: %d", c)
+	}
+	for _, u := range us {
+		if int64(u["id"].(float64)) == id {
+			return u
+		}
+	}
+	t.Fatalf("user %q (%d) is not listed: %v", name, id, us)
+	return nil
+}
+
+// uid is a listed user's id as it goes into a path.
+func uid(u map[string]any) string { return jsonNum(int64(u["id"].(float64))) }
 
 func call(t *testing.T, srv *httptest.Server, method, path string, body any, out any) int {
 	t.Helper()
@@ -55,10 +116,7 @@ func call(t *testing.T, srv *httptest.Server, method, path string, body any, out
 
 func TestItemLifecycle(t *testing.T) {
 	srv := setup(t)
-	var u map[string]any
-	if c := call(t, srv, "POST", "/api/users", map[string]any{"name": "Evan"}, &u); c != 201 {
-		t.Fatalf("create user: %d", c)
-	}
+	u := addUser(t, srv, "Evan")
 	var o map[string]any
 	if c := call(t, srv, "POST", "/api/items", map[string]any{"type": "ongoing", "title": "Maint"}, &o); c != 201 {
 		t.Fatalf("create ongoing: %d", c)
@@ -105,9 +163,9 @@ func TestItemLifecycle(t *testing.T) {
 		t.Fatalf("unknown field should be 400, got %d", c)
 	}
 
-	// User referenced -> 409.
-	if c := call(t, srv, "DELETE", "/api/users/"+jsonNum(int64(u["id"].(float64))), nil, nil); c != 409 {
-		t.Fatalf("expected 409, got %d", c)
+	// Users are deleted in the portal, which refuses one who is referenced.
+	if c := call(t, srv, "DELETE", "/api/users/"+uid(u), nil, nil); c != 405 {
+		t.Fatalf("expected 405, got %d", c)
 	}
 
 	// Delete hides.
@@ -184,11 +242,10 @@ func TestClosedDaysSetting(t *testing.T) {
 // A user's hotkey is set, shown and cleared through PATCH /api/users/{id}.
 func TestUserHotkeyEndpoint(t *testing.T) {
 	srv := setup(t)
-	var evan, sam map[string]any
-	if c := call(t, srv, "POST", "/api/users", map[string]any{"name": "Evan"}, &evan); c != 201 || evan["hotkey"] != "" {
-		t.Fatalf("create: %d %v", c, evan)
+	evan, sam := addUser(t, srv, "Evan"), addUser(t, srv, "Sam")
+	if evan["hotkey"] != "" {
+		t.Fatalf("a new user has no hotkey: %v", evan)
 	}
-	call(t, srv, "POST", "/api/users", map[string]any{"name": "Sam"}, &sam)
 	path := func(u map[string]any) string { return "/api/users/" + jsonNum(int64(u["id"].(float64))) }
 	if c := call(t, srv, "PATCH", path(evan), map[string]any{"hotkey": "E"}, &evan); c != 200 || evan["hotkey"] != "e" {
 		t.Fatalf("set: %d %v", c, evan)
@@ -255,8 +312,7 @@ func TestRestoreEndpoint(t *testing.T) {
 
 func TestPrefsEndpoints(t *testing.T) {
 	srv := setup(t)
-	var u map[string]any
-	call(t, srv, "POST", "/api/users", map[string]any{"name": "Evan"}, &u)
+	u := addUser(t, srv, "Evan")
 	path := "/api/users/" + jsonNum(int64(u["id"].(float64))) + "/prefs"
 	var prefs map[string]string
 	if c := call(t, srv, "GET", path, nil, &prefs); c != 200 || prefs["view"] != "table" || prefs["collapsed"] != "[]" {
@@ -681,8 +737,7 @@ func TestImportanceMinusOneEndpoint(t *testing.T) {
 
 func TestClosedLastPrefEndpoint(t *testing.T) {
 	srv := setup(t)
-	var u map[string]any
-	call(t, srv, "POST", "/api/users", map[string]any{"name": "Evan"}, &u)
+	u := addUser(t, srv, "Evan")
 	path := "/api/users/" + jsonNum(int64(u["id"].(float64))) + "/prefs"
 	var prefs map[string]string
 	if c := call(t, srv, "GET", path, nil, &prefs); c != 200 || prefs["closed_last"] != "0" {

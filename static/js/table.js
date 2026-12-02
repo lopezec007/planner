@@ -133,7 +133,7 @@ export function userChip(id) {
   if (id == null) return '';
   const u = state.usersById.get(id);
   if (!u) return el('span', { class: 'chip' }, `#${id}`);
-  return el('span', { class: 'chip', style: { background: u.color, color: contrastText(u.color) }, title: u.name }, u.short || u.name);
+  return el('span', { class: 'chip colored', style: { background: u.color, color: contrastText(u.color) }, title: u.name }, u.short || u.name);
 }
 
 /** Every row can be expanded: the description is edited there (and, for
@@ -556,7 +556,7 @@ export function renderTable(container, opts) {
   const multi = ncols > 1;
 
   const table = el('div', {
-    class: `table ${mode === 'title-only' ? 'title-only' : ''} ${flat ? 'flat' : ''} ${order.sorting ? 'sorted' : ''} ${multi ? 'multicol' : ''}`,
+    class: `table items ${mode === 'title-only' ? 'title-only' : ''} ${flat ? 'flat' : ''} ${order.sorting ? 'sorted' : ''} ${multi ? 'multicol' : ''}`,
     dataset: { columns: columns.join(' '), tableCols: ncols },
   });
   // A fixed number of columns squeezes the grid to fit (scale < 1).

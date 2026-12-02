@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, coreUsers, confirm, openView } from '../fixtures.js';
 
 // Inline editing (no edit mode), new rows, dependencies, deleting and
 // reordering. The tests run in order and share the items they create; they
@@ -304,7 +304,7 @@ test('A project blocked by an open project shows the locked state', async ({ pag
 
 test('Beside the Timeline only the title is editable in the row; the expanded row still works', async ({ page, request }) => {
   await page.goto('/#/all');
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   await expect(page.locator('.table.title-only')).toBeVisible();
   const row = taskRow(page, 'E2E Task B');
   await expect(row.locator('select[name=status]')).toHaveCount(0);
@@ -313,12 +313,11 @@ test('Beside the Timeline only the title is editable in the row; the expanded ro
   expect(await byTitle(request, 'E2E Task B2')).toBeDefined();
   await taskRow(page, 'E2E Task B2').locator('.toggle button').click();
   await expect(detailOf(page, taskRow(page, 'E2E Task B2')).locator('.deps')).toBeVisible();
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
 });
 
 test('With more than three users the picker is a dropdown', async ({ page, request }) => {
-  const res = await request.post('/api/users', { data: { name: 'E2E Fourth' } });
-  const u = await res.json();
+  coreUsers.add('E2E Fourth'); // as the portal would: Planner's API adds no users
   try {
     await page.goto('/#/all');
     const row = taskRow(page, 'Clean gutters');
@@ -330,7 +329,7 @@ test('With more than three users the picker is a dropdown', async ({ page, reque
     await row.locator('select[name=owner]').evaluate((e) => e.blur()); // closes without a change
     await expect(row.locator('.chip-pick[data-name=owner]')).toHaveText('Eva');
   } finally {
-    await request.delete(`/api/users/${u.id}`);
+    coreUsers.remove('E2E Fourth');
   }
 });
 
@@ -419,17 +418,25 @@ test('Importance takes -1 from the "-" key; urgency ignores it', async ({ page, 
 
 test('Delete a task and a parent (with its tasks)', async ({ page, request }) => {
   await page.goto('/#/all');
-  page.on('dialog', (d) => d.accept());
+  // Deleting asks first, in the shared dialog: Cancel keeps the item.
   await taskRow(page, 'E2E Task C').locator('button[title=Delete]').click();
+  await expect(page.locator('.modal')).toContainText('Delete T-');
+  await page.locator('.modal-foot button', { hasText: 'Cancel' }).click();
+  await expect(page.locator('.modal')).toHaveCount(0);
+  await expect(taskRow(page, 'E2E Task C')).toHaveCount(1);
+  await taskRow(page, 'E2E Task C').locator('button[title=Delete]').click();
+  await confirm(page);
   await expect(taskRow(page, 'E2E Task C')).toHaveCount(0);
   expect(await byTitle(request, 'E2E Task C')).toBeUndefined();
 
   await parentRow(page, 'E2E Project').locator('button[title=Delete]').click();
+  await confirm(page);
   await expect(parentRow(page, 'E2E Project')).toHaveCount(0);
   await expect(taskRow(page, 'E2E Task B2')).toHaveCount(0);
   expect(await byTitle(request, 'E2E Task B2')).toBeUndefined();
 
   await parentRow(page, 'E2E Ongoing').locator('button[title=Delete]').click();
+  await confirm(page);
   await expect(parentRow(page, 'E2E Ongoing')).toHaveCount(0);
   expect(await byTitle(request, 'E2E Task A2')).toBeUndefined();
 });

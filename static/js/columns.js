@@ -109,7 +109,7 @@ export function renderColumnsMenu(slot, ctx) {
     'aria-controls': 'columns-panel', 'aria-label': 'Columns', disabled: ctx.enabled ? null : true,
     title: ctx.enabled ? (hiddenHere ? `Columns: ${hiddenHere} hidden` : 'Columns: choose which to show') : 'Columns apply to the Table view',
     onClick: () => setOpen(!open),
-  }, icon('columns'), hiddenHere ? el('span', { class: 'search-badge', id: 'columns-badge' }, String(hiddenHere)) : null);
+  }, icon('columns'), hiddenHere ? el('span', { class: 'badge search-badge', id: 'columns-badge' }, String(hiddenHere)) : null);
   const panel = el('div', { class: 'sort-panel columns-panel', id: 'columns-panel', hidden: !open || !ctx.enabled, role: 'group', 'aria-label': 'Columns' });
   for (const o of options) {
     panel.append(el('label', { class: 'sort-choice' },

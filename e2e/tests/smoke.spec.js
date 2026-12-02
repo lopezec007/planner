@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, prefsOf } from '../fixtures.js';
 
 test('homepage shows hierarchy with supersede rule and highlighting', async ({ page }) => {
   const errors = [];
@@ -52,7 +52,7 @@ test('description expand and collapse', async ({ page }) => {
   await expect(page.locator('.row.description .md.placeholder')).toBeVisible();
 });
 
-test('expand and collapse all parents show or hide every task; not in Flat', async ({ page }) => {
+test('expand and collapse all parents show or hide every task; not in Flat', async ({ page, request }) => {
   await page.goto('/#/everything');
   const parents = page.locator('.row.parent:not(.header)');
   const tasks = page.locator('.row.task:not(.header)');
@@ -74,7 +74,7 @@ test('expand and collapse all parents show or hide every task; not in Flat', asy
   await page.locator('#btn-expand-parents').click();
   await expect(tasks).toHaveCount(n);
   await expect(page.locator('.row.parent.collapsed')).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem('planner.pref.collapsed'))).toBe('[]');
+  await expect.poll(async () => (await prefsOf(request)).collapsed).toBe('[]');
   // Flat has no parent rows: both buttons are disabled and say so.
   await page.locator('#btn-flat').click();
   await expect(page.locator('#btn-expand-parents')).toBeDisabled();
@@ -94,7 +94,8 @@ test('backlog, ideas and everything pages', async ({ page }) => {
   await expect(page.locator('.row.parent', { hasText: 'Solar panels' })).toBeVisible();
   await page.goto('/#/everything');
   expect(await page.locator('.row.task').count()).toBeGreaterThanOrEqual(17);
-  await expect(page.locator('.toolbar button[data-view]')).toHaveCount(3);
+  await expect(page.locator('#nav a')).toHaveCount(3); // Table, Timeline, Matrix
+  await expect(page).toHaveURL(/#\/table$/); // the old filter routes land on the view
 });
 
 test('the version badge shows the semantic version with the release date on hover', async ({ page, request }) => {
@@ -104,11 +105,12 @@ test('the version badge shows the semantic version with the release date on hove
   await page.goto('/');
   const badge = page.locator('#app-version');
   await expect(badge).toHaveText(`v${v.version}`);
-  await expect(badge).toHaveAttribute('title', new RegExp(`Version ${v.version.replace(/\./g, '\\.')}, released ${v.date}`));
-  // Sits to the right of the view picker.
-  const group = await page.locator('.toolbar .group[aria-label="View"]').boundingBox();
-  const b = await badge.boundingBox();
-  expect(b.x).toBeGreaterThan(group.x + group.width);
+  await expect(badge).toHaveAttribute('title', new RegExp(`Planner ${v.version.replace(/\./g, '\\.')}, released ${v.date}`));
+  // At the right of the title bar, before the gear and the user menu.
+  const [b, gear, user] = await Promise.all(['#app-version', '#btn-settings', '#user-menu'].map((s) => page.locator(s).boundingBox()));
+  expect(b.x).toBeGreaterThan(1000);
+  expect(b.x + b.width).toBeLessThanOrEqual(gear.x);
+  expect(gear.x + gear.width).toBeLessThanOrEqual(user.x);
   await page.goto('/#/settings');
   await expect(page.locator('#app-version')).toHaveText(`v${v.version}`);
 });

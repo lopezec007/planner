@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.io.IOException
 
@@ -57,6 +58,10 @@ class SyncEngine(
 
     /** Ops that keep failing with a server error (5xx) are dropped after this many tries. */
     private val maxAttempts = 5
+
+    private companion object {
+        const val USERS_ELSEWHERE = "users are managed in Burrow now"
+    }
 
     suspend fun refreshPending() {
         _state.update { it.copy(pending = db.pendingOps().count()) }
@@ -122,7 +127,13 @@ class SyncEngine(
                 val fresh = db.pendingOps().get(entity.id)
                 if (fresh == null || fresh.payload == entity.payload) db.pendingOps().delete(entity)
             } catch (e: ApiException) {
-                if (e.isClientError) {
+                if (e.isUnauthorized || e.isGatewayError) {
+                    // Not this op's fault: the API token is wrong or missing
+                    // (401), or the portal answered for a planner that is
+                    // down (502 to 504). Everything stays queued, untried,
+                    // until that is put right; the cycle ends here.
+                    throw e
+                } else if (e.isClientError) {
                     drop(entity, op.describe(), e.message ?: "HTTP ${e.code}")
                     _state.update { it.copy(lastError = "${op.describe()}: ${e.message}") }
                 } else {
@@ -138,6 +149,11 @@ class SyncEngine(
             }
             _state.update { it.copy(pending = db.pendingOps().count()) }
         }
+    }
+
+    /** An entry in the sync log for something that was left out on purpose. */
+    private suspend fun note(summary: String, detail: String) {
+        db.syncLog().insert(SyncLogEntity(at = now(), summary = "Not applied: $summary", detail = detail))
     }
 
     private suspend fun drop(entity: PendingOpEntity, summary: String, detail: String) {
@@ -164,6 +180,7 @@ class SyncEngine(
                 _remappedIds.update { it + (op.localId to dto.id) }
             }
             is Op.PatchItem -> {
+                if (op.body.isEmpty()) return  // nothing left of it (see Op.withoutUser)
                 val dto = api.updateItem(op.id, op.body)
                 // Only adopt the server's row when no later queued op touches
                 // this item; otherwise that op's optimistic edit would be lost.
@@ -188,18 +205,29 @@ class SyncEngine(
             is Op.DeleteAttachment -> api.deleteAttachment(op.id)
             is Op.RestoreAttachment -> api.restoreAttachment(op.id)
             is Op.PatchSettings -> api.updateSettings(op.values)
+            // Users are managed in Burrow. What a queue written by 1.1 still
+            // holds about them is discarded here without asking the server
+            // (which would answer 405), and noted in the sync log.
             is Op.CreateUser -> {
-                val dto = api.createUser(op.body)
                 db.withTransaction {
+                    // The user made up offline goes, and with it every use of
+                    // it as owner or assignee, here and in the ops still
+                    // queued: those would otherwise be refused whole.
                     db.users().delete(op.localId)
-                    db.users().upsert(dto.toEntity())
-                    db.users().remapOwner(op.localId, dto.id)
-                    db.users().remapAssignee(op.localId, dto.id)
-                    rewriteQueue { it.remapUser(op.localId, dto.id) }
+                    db.users().clearOwner(op.localId)
+                    db.users().clearAssignee(op.localId)
+                    rewriteQueue { it.withoutUser(op.localId) }
+                    note(op.describe(), USERS_ELSEWHERE)
                 }
             }
-            is Op.PatchUser -> api.updateUser(op.id, op.body)
-            is Op.DeleteUser -> api.deleteUser(op.id)
+            is Op.PatchUser -> {
+                // The chip label is Planner's own and still goes; a name or
+                // colour does not. A user that was never created has neither.
+                val short = op.body["short"]
+                if (short != null && op.id > 0) api.updateUser(op.id, JsonObject(mapOf("short" to short)))
+                if (op.id <= 0 || op.body.keys.any { it != "short" }) note(op.describe(), USERS_ELSEWHERE)
+            }
+            is Op.DeleteUser -> note(op.describe(), USERS_ELSEWHERE)
             is Op.PutScratch -> {
                 val dto = api.putScratch(op.scope, op.text)
                 // Take the server's stamp unless the pad was edited again meanwhile.

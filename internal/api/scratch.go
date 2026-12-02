@@ -19,7 +19,7 @@ import (
 const maxScratchBody = 2 * store.MaxScratchSize
 
 func (s *Server) getScratch(w http.ResponseWriter, r *http.Request) {
-	sc, err := s.st.GlobalScratch()
+	sc, err := s.St.GlobalScratch(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -32,7 +32,7 @@ func (s *Server) putScratch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sc, err := s.st.SetGlobalScratch(text)
+	sc, err := s.St.SetGlobalScratch(r.Context(), text)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -47,7 +47,10 @@ func (s *Server) getUserScratch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	sc, err := s.st.UserScratch(id)
+	if !s.ownOnly(w, r, id) {
+		return
+	}
+	sc, err := s.St.UserScratch(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -61,8 +64,11 @@ func (s *Server) putUserScratch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if !s.ownOnly(w, r, id) {
+		return
+	}
 	// Reject an unknown user before reading the body.
-	if _, err := s.st.UserScratch(id); err != nil {
+	if _, err := s.St.UserScratch(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -70,7 +76,7 @@ func (s *Server) putUserScratch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sc, err := s.st.SetUserScratch(id, text)
+	sc, err := s.St.SetUserScratch(r.Context(), id, text)
 	if err != nil {
 		writeErr(w, err)
 		return

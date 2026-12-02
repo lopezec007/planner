@@ -106,11 +106,15 @@ class PlannerViewModel(val graph: Graph) : ViewModel() {
     /** Saves whatever is typed but not yet saved (on leaving the Scratch screen). */
     fun flushScratch() = viewModelScope.launch { for (e in scratchEditors.values) e.flush() }
 
-    /** Points the app at a server (and account). A changed address drops the local copy and the queue. */
-    fun setServer(url: String, accountId: Long?) = viewModelScope.launch {
+    /**
+     * Points the app at a server (with its API token, and the account). A
+     * changed address drops the local copy and the queue; a changed token
+     * alone does not: it is the same server, and what is queued still goes.
+     */
+    fun setServer(url: String, token: String, accountId: Long?) = viewModelScope.launch {
         val before = prefsStore.current().serverUrl
         if (before.isNotBlank() && before != url) graph.syncEngine.reset()
-        prefsStore.setServer(url, accountId)
+        prefsStore.setServer(url, token, accountId)
     }
 
     fun requestSync() = repo.requestSync()

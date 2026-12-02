@@ -1,10 +1,11 @@
-// Settings page: general options (week start, default status, how long
-// closed items stay in the Active view, effort options), row colours, highlighting, what the urgency and importance
-// values mean, and the users list.
+// The Settings page's content: general options (week start, default status,
+// how long closed items stay in the Active view, effort options), row
+// colours, highlighting, what the urgency and importance values mean, and
+// the users with their chips (users.js). pages/settings.js mounts it.
 //
 // renderSettings(main, ctx)   ctx = { reload() } reloads state and re-renders.
-// Settings live on the server (GET/PATCH /api/settings) so every browser on
-// the network sees the same values.
+// Settings live on the server (GET/PATCH api/settings) so everyone sees the
+// same values.
 
 import { api } from './api.js';
 import { state, STATUSES, STATUS_LABEL } from './state.js';
@@ -70,7 +71,7 @@ function levelRamp(ctx, key, label) {
 
 function levelRamps(ctx) {
   return [
-    el('p', { class: 'settings-help' }, 'Each urgency and importance value gets its own colour (or none). Pick a preset to fill a ramp, then adjust any value.'),
+    el('p', { class: 'hint' }, 'Each urgency and importance value gets its own colour (or none). Pick a preset to fill a ramp, then adjust any value.'),
     ...levelRamp(ctx, 'importance_colors', 'Importance'),
     ...levelRamp(ctx, 'urgency_colors', 'Urgency'),
   ];
@@ -85,8 +86,8 @@ async function save(patch, ctx) {
   }
 }
 
-function section(title, ...children) {
-  return el('section', { class: 'settings-section' }, el('h2', {}, title), ...children);
+function section(id, title, ...children) {
+  return el('section', { class: 'section settings-section', id: `settings-${id}`, dataset: { section: id } }, el('h2', {}, title), ...children);
 }
 
 function weekStartRow(ctx) {
@@ -146,7 +147,7 @@ function effortOptionsBlock(ctx) {
       await api.updateSettings({ effort_options: JSON.stringify(next) });
       await ctx.reload();
     } catch (e) {
-      toast(e.message, 8000); // the message lists the tasks still using the option
+      toast(e.message, { ms: 8000 }); // the message lists the tasks still using the option
     }
   };
   const chips = el('div', { class: 'effort-options', role: 'list', 'aria-label': 'Effort options' });
@@ -210,7 +211,7 @@ function highlightRows(ctx) {
     el('span', { class: 'settings-preview ' + (key === 'hl_warn_color' ? 'hl-warn' : 'hl-alert') }, 'sample'),
     el('span', { class: 'settings-help' }, 'end date within'), numberInput(dateKey, -1, 365), el('span', { class: 'settings-help' }, help));
   return [
-    el('p', { class: 'settings-help' }, 'End dates within the given number of calendar days of today are highlighted. Alert takes precedence over warn. Use -1 to disable a rule.'),
+    el('p', { class: 'hint' }, 'End dates within the given number of calendar days of today are highlighted. Alert takes precedence over warn. Use -1 to disable a rule.'),
     row('hl_warn_color', 'End date warn', 'date_warn_days', 'days'),
     row('hl_alert_color', 'End date alert', 'date_alert_days', 'days (0 = today or overdue)'),
     ...levelRamps(ctx),
@@ -252,25 +253,24 @@ function descriptionList(ctx, field) {
 
 function levelDescriptionBlocks(ctx) {
   return [
-    el('p', { class: 'settings-help' }, 'Say what each value means (for example "Must happen this week" for urgency 8). The text shows when the pointer rests on a value in the table, and on the numbers and names of the Matrix axes. Leave a box empty for no description.'),
+    el('p', { class: 'hint' }, 'Say what each value means (for example "Must happen this week" for urgency 8). The text shows when the pointer rests on a value in the table, and on the numbers and names of the Matrix axes. Leave a box empty for no description.'),
     el('div', { class: 'level-description-lists' }, ...LEVEL_FIELDS.map((f) => descriptionList(ctx, f))),
   ];
 }
 
 export function renderSettings(main, ctx) {
-  const usersBox = el('div', { id: 'settings-users' });
-  main.replaceChildren(
-    el('h1', {}, 'Settings'),
-    section('General', weekStartRow(ctx), defaultStatusRow(ctx), closedDaysRow(ctx), effortOptionsBlock(ctx)),
-    section('Row colours',
-      el('p', { class: 'settings-help' }, 'Rows are tinted with these colours in both light and dark themes.'),
+  const usersBox = el('div', { class: 'settings-users' });
+  main.replaceChildren(el('div', { class: 'settings-page' },
+    section('general', 'General', weekStartRow(ctx), defaultStatusRow(ctx), closedDaysRow(ctx), effortOptionsBlock(ctx)),
+    section('colours', 'Row colours',
+      el('p', { class: 'hint' }, 'Rows are tinted with these colours in both light and dark themes.'),
       colorRow('color_ongoing', 'Ongoing rows', '', ctx),
       colorRow('color_project', 'Project rows', '', ctx),
       colorRow('color_task', 'Task rows', 'No tint by default.', ctx),
       colorRow('color_unassigned', 'No assignee', 'Matrix points and Timeline bars of items with no assignee.', ctx)),
-    section('Highlighting', ...highlightRows(ctx)),
-    section('Urgency and importance descriptions', ...levelDescriptionBlocks(ctx)),
-    section('Users', usersBox),
-  );
+    section('highlighting', 'Highlighting', ...highlightRows(ctx)),
+    section('descriptions', 'Urgency and importance descriptions', ...levelDescriptionBlocks(ctx)),
+    section('users', ['Users', el('span', { class: 'muted', id: 'users-count' }, String(state.users.length))], usersBox),
+  ));
   renderUsers(usersBox, ctx);
 }

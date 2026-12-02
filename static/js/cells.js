@@ -216,7 +216,7 @@ export function userControl(item, field, saver) {
   const current = item[field];
   const u = current != null ? state.usersById.get(current) : null;
   const chip = u
-    ? el('span', { class: 'chip chip-pick', tabindex: '0', role: 'button', title: `${u.name}: click to change`, style: { background: u.color, color: contrastText(u.color) }, dataset: { name, userName: u.name } }, chipLabel(u))
+    ? el('span', { class: 'chip colored chip-pick', tabindex: '0', role: 'button', title: `${u.name}: click to change`, style: { background: u.color, color: contrastText(u.color) }, dataset: { name, userName: u.name } }, chipLabel(u))
     : el('span', { class: 'chip chip-pick empty', tabindex: '0', role: 'button', title: 'Click to set', dataset: { name }, 'aria-label': `${name}: none` });
 
   /** Handle a hotkey, Backspace or Delete; true when the key was one of
@@ -542,7 +542,7 @@ export function dependencyPanel(item, ctx) {
             await ctx.onChanged();
           } catch (e) {
             // A rejected cycle needs reading: show it for longer than usual.
-            toast(e.message, 8000);
+            toast(e.message, { ms: 8000 });
             picker.replaceWith(addBtn);
           }
         },
@@ -722,7 +722,7 @@ export function attachmentsPanel(item, ctx) {
   for (const a of files) {
     const renderable = isRenderable(a.content_type);
     const link = el('a', {
-      class: 'attach-chip', href: `/api/attachments/${a.id}`, dataset: { attachment: a.id },
+      class: 'attach-chip', href: `api/attachments/${a.id}`, dataset: { attachment: a.id },
       title: `${a.name} · ${formatSize(a.size)} · ${a.content_type}${renderable ? ' (opens in a new tab)' : ' (downloads)'}`,
       target: renderable ? '_blank' : null, rel: renderable ? 'noopener' : null, download: renderable ? null : a.name,
     }, el('span', { class: 'attach-icon', 'aria-hidden': 'true' }, fileIcon(a.content_type)),

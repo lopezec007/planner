@@ -1,7 +1,8 @@
 // Settings: the server and account, sync status with the log of dropped
-// changes, the daily notification, the users (name, colour, chip label),
-// the planner settings shared with every client (including the effort
-// options), and About. Planner settings and users go through the
+// changes, the daily notification, the users (listed; they are managed in
+// Burrow, and only a chip label is changed here), the planner settings
+// shared with every client (including the effort options), and About.
+// Planner settings and chip labels go through the
 // repository, so they are applied at once and queued like any other change
 // (README "Offline tolerance"); a change the server then refuses shows up
 // as a snackbar here as well as in the sync log.
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -182,7 +182,7 @@ fun SettingsScreen(vm: PlannerViewModel, nav: Nav) {
             HorizontalDivider()
             NotificationsSection(p, vm)
             HorizontalDivider()
-            UsersSection(snap.users, p.accountId, vm, scope, snackbar)
+            UsersSection(snap.users, vm, scope)
             HorizontalDivider()
             PlannerSettingsSection(
                 settings = snap.settings,
@@ -303,6 +303,12 @@ private fun ServerSection(p: AppPrefs, sync: SyncState, users: List<User>, vm: P
             Text(p.serverUrl.ifBlank { "not set" }, style = MaterialTheme.typography.bodyLarge)
             Text(
                 sync.serverVersion?.let { "Planner $it" } ?: "version unknown (not reached yet)",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalPalette.current.subtle,
+            )
+            // Whether there is a token, never the token itself.
+            Text(
+                if (p.apiToken.isBlank()) "No API token" else "API token set",
                 style = MaterialTheme.typography.bodySmall,
                 color = LocalPalette.current.subtle,
             )
@@ -553,13 +559,14 @@ private fun TimeDialog(hour: Int, minute: Int, onPick: (Int, Int) -> Unit, onDis
 // ---------------------------------------------------------------- 4. users
 
 @Composable
-private fun UsersSection(users: List<User>, accountId: Long?, vm: PlannerViewModel, scope: CoroutineScope, snackbar: SnackbarHostState) {
+private fun UsersSection(users: List<User>, vm: PlannerViewModel, scope: CoroutineScope) {
     var editing by remember { mutableStateOf<User?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<User?>(null) }
 
     SectionTitle("Users")
-    Hint("Each user gets a colour and a chip label of up to three characters, shown in the Owner and Assignee columns.")
+    Hint(
+        "Users are added, renamed, recoloured and removed in Burrow (its Users page), not here. " +
+            "Tap a user to change the chip label of up to three characters shown in the Owner and Assignee columns.",
+    )
     if (users.isEmpty()) {
         Hint("No users yet.")
     }
@@ -572,147 +579,49 @@ private fun UsersSection(users: List<User>, accountId: Long?, vm: PlannerViewMod
                     UserChip(u)
                 }
             },
-            supportingContent = { Text(u.color) },
             leadingContent = { ColorDot(u.color, size = 18) },
-            trailingContent = {
-                IconButton(onClick = { deleting = u }) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Delete ${u.name}")
-                }
-            },
             modifier = Modifier.clickable { editing = u },
         )
     }
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        OutlinedButton(onClick = { adding = true }) {
-            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Add user")
-        }
-    }
 
     editing?.let { u ->
-        UserDialog(
-            title = "Edit user",
-            initialName = u.name,
-            initialShort = u.short,
-            initialColor = u.color,
-            allowAutoColor = false,
-            onSave = { name, short, color ->
-                val newName = name.takeIf { it != u.name }
-                val newShort = short.takeIf { it != u.short }
-                val newColor = color?.takeIf { it != u.color }
-                if (newName != null || newShort != null || newColor != null) {
-                    scope.launch { vm.repo.updateUser(u.id, name = newName, color = newColor, short = newShort) }
-                }
-            },
+        ShortDialog(
+            user = u,
+            onSave = { short -> if (short != u.short) scope.launch { vm.repo.setUserShort(u.id, short) } },
             onDismiss = { editing = null },
-        )
-    }
-    if (adding) {
-        UserDialog(
-            title = "New user",
-            initialName = "",
-            initialShort = "",
-            initialColor = null,
-            allowAutoColor = true,
-            onSave = { name, short, color ->
-                scope.launch { vm.repo.createUser(name, color, short.ifBlank { null }) }
-            },
-            onDismiss = { adding = false },
-        )
-    }
-    deleting?.let { u ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete user?") },
-            text = { Text("Delete \"${u.name}\"? Only possible while no item is owned by or assigned to them.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleting = null
-                    scope.launch {
-                        if (vm.repo.deleteUser(u.id)) {
-                            if (accountId == u.id) vm.setAccount(null)
-                        } else {
-                            snackbar.showSnackbar("That user still owns or is assigned items")
-                        }
-                    }
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
 }
 
-/**
- * Name, chip label and colour of a user. [initialColor] null with
- * [allowAutoColor] means "let the server pick" (new users); Save hands back
- * the trimmed name, the label and the colour (null = automatic).
- */
+/** The chip label of a user: the one thing about a user that is changed here. */
 @Composable
-private fun UserDialog(
-    title: String,
-    initialName: String,
-    initialShort: String,
-    initialColor: String?,
-    allowAutoColor: Boolean,
-    onSave: (name: String, short: String, color: String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var name by remember { mutableStateOf(initialName) }
-    var short by remember { mutableStateOf(initialShort) }
-    var color by remember { mutableStateOf(initialColor) }
-    val nameOk = name.isNotBlank()
-    val shortOk = short.isBlank() && allowAutoColor || (short.isNotBlank() && codePoints(short) <= SHORT_MAX)
-    val previewUser = User(id = 0, name = name.ifBlank { "Name" }, color = color ?: "#9aa3ad", short = short.trim(), createdAt = "")
+private fun ShortDialog(user: User, onSave: (short: String) -> Unit, onDismiss: () -> Unit) {
+    var short by remember { mutableStateOf(user.short) }
+    val shortOk = short.isNotBlank() && codePoints(short.trim()) <= SHORT_MAX
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(user.name) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
+                    value = short,
+                    onValueChange = { if (codePoints(it) <= SHORT_MAX) short = it },
+                    label = { Text("Chip label") },
+                    supportingText = { Text("1 to 3 characters") },
                     singleLine = true,
-                    isError = !nameOk,
-                    modifier = Modifier.fillMaxWidth(),
+                    isError = !shortOk,
+                    modifier = Modifier.weight(1f),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = short,
-                        onValueChange = { if (codePoints(it) <= SHORT_MAX) short = it },
-                        label = { Text("Chip label") },
-                        supportingText = { Text(if (allowAutoColor) "Up to 3 characters; blank for initials" else "1 to 3 characters") },
-                        singleLine = true,
-                        isError = !shortOk,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    UserChip(previewUser, muted = color == null)
-                }
-                Text("Colour", style = MaterialTheme.typography.labelLarge)
-                PaletteGrid(current = color, allowNone = false, onPick = { color = it })
-                if (allowAutoColor) {
-                    Row(
-                        modifier = Modifier.clickable { color = null }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = color == null, onClick = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Automatic (the server picks one)", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+                Spacer(Modifier.width(12.dp))
+                UserChip(user.copy(short = short.trim()))
             }
         },
         confirmButton = {
             TextButton(
-                enabled = nameOk && shortOk,
+                enabled = shortOk,
                 onClick = {
-                    onSave(name.trim(), short.trim(), color)
+                    onSave(short.trim())
                     onDismiss()
                 },
             ) { Text("Save") }

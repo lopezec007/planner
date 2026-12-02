@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // The "move to another Ongoing/Project" button on task rows.
 
@@ -42,7 +42,7 @@ test('a task can be moved to another parent from its row, in the Table and besid
     await expect(page.locator('.dep-pick-list')).toHaveCount(0);
 
     // The title-only table (Timeline view) has the button in the title cell.
-    await page.locator('button[data-view=timeline]').click();
+    await openView(page, 'timeline');
     const trow = page.locator('.row.task', { hasText: 'Clean gutters' });
     await trow.hover();
     await trow.locator('button.reparent').click();

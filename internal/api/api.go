@@ -8,6 +8,9 @@
 //     {"assignee_id": null} to clear (likewise owner_id).
 //   - Every change is announced on GET /api/events (see events.go); clients
 //     identify themselves with the X-Planner-Client header.
+//   - Planner has no login of its own: it runs behind the Burrow portal,
+//     which authenticates every request and says who it is from (me.go has
+//     the rules). Every route needs that identity, except GET /api/version.
 package api
 
 import (
@@ -21,32 +24,57 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lopezec007/burrow/app"
+	"github.com/lopezec007/burrow/web"
+
 	"planner/internal/store"
 )
 
+// Info is what GET /api/version reports.
+type Info struct {
+	Version string `json:"version"`
+	Date    string `json:"date"`
+	Build   string `json:"build"`
+}
+
+// Server holds what the handlers need.
 type Server struct {
-	st  *store.Store
+	St   *store.Store
+	Info Info
+
+	// DevUser, when > 0, makes every request that Core user's instead of
+	// reading the portal's headers: for development and the tests, where
+	// there is no portal (-dev-user).
+	DevUser int64
+
+	// Stop, when closed, ends the open event streams: the service is
+	// shutting down, and would otherwise wait for clients that never leave.
+	Stop <-chan struct{}
+
 	hub *Hub
 }
 
 // New makes a server over the store with its own event hub.
-func New(st *store.Store) *Server { return &Server{st: st, hub: NewHub()} }
-
-// Handler returns the API router mounted under /api/.
-func Handler(st *store.Store) http.Handler { return New(st).Handler() }
+func New(st *store.Store) *Server { return &Server{St: st, hub: NewHub()} }
 
 // Handler returns the server's router mounted under /api/.
 func (s *Server) Handler() http.Handler {
+	if s.hub == nil {
+		s.hub = NewHub()
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/version", s.version)
+	mux.HandleFunc("GET /api/me", s.getMe)
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/scratch", s.getScratch)
 	mux.HandleFunc("PUT /api/scratch", s.putScratch)
 	mux.HandleFunc("GET /api/users/{id}/scratch", s.getUserScratch)
 	mux.HandleFunc("PUT /api/users/{id}/scratch", s.putUserScratch)
 	mux.HandleFunc("GET /api/users", s.listUsers)
-	mux.HandleFunc("POST /api/users", s.createUser)
+	mux.HandleFunc("POST /api/users", s.usersAreBurrows("GET"))
 	mux.HandleFunc("PATCH /api/users/{id}", s.updateUser)
-	mux.HandleFunc("DELETE /api/users/{id}", s.deleteUser)
+	mux.HandleFunc("DELETE /api/users/{id}", s.usersAreBurrows("PATCH"))
 	mux.HandleFunc("GET /api/users/{id}/prefs", s.getPrefs)
 	mux.HandleFunc("PATCH /api/users/{id}/prefs", s.updatePrefs)
 
@@ -67,7 +95,37 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/dependencies/{blocker}/{blocked}", s.removeDependency)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PATCH /api/settings", s.updateSettings)
-	return mux
+	return s.guard(mux)
+}
+
+// guard recovers from handler panics, compresses the JSON for clients that
+// take it, and lets only requests with an identity through (me.go): the
+// portal's word for who is asking, or the dev user.
+func (s *Server) guard(next http.Handler) http.Handler {
+	zipped := web.Gzip(next)
+	recovering := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				log.Printf("panic in %s %s: %v", r.Method, r.URL.Path, v)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
+			}
+		}()
+		// The event stream is sent as it is: a line at a time, to proxies
+		// and clients that need not know how to unpack it.
+		if r.URL.Path == "/api/events" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		zipped.ServeHTTP(w, r)
+	})
+	return app.Guard{DevUser: s.DevUser}.Wrap(recovering)
+}
+
+func (s *Server) version(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.Info)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -80,6 +138,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, err error) {
 	var ve *store.ValidationError
+	var pe *pgconn.PgError
 	switch {
 	case errors.As(err, &ve):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": ve.Msg})
@@ -87,6 +146,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	case errors.Is(err, store.ErrConflict):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+	case errors.As(err, &pe) && (pe.Code == "22021" || pe.Code == "22P05"):
+		// Text PostgreSQL cannot store (a NUL character, a byte sequence
+		// that is not UTF-8) which no check of ours caught first.
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "text must be valid UTF-8 without NUL characters"})
 	default:
 		log.Printf("internal error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
@@ -111,9 +174,12 @@ func decode(r *http.Request, v any) error {
 }
 
 // ---------------------------------------------------------------- users
+//
+// The users are the portal's: every one of them is listed, and Planner
+// changes only what is its own about one (the chip label and the hotkey).
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
-	us, err := s.st.ListUsers()
+	us, err := s.St.ListUsers(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -121,25 +187,24 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, us)
 }
 
-func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name  string `json:"name"`
-		Color string `json:"color"`
-		Short string `json:"short"`
-	}
-	if err := decode(r, &in); err != nil {
-		writeErr(w, err)
-		return
-	}
-	u, err := s.st.CreateUser(in.Name, in.Color, in.Short)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	s.publish(r, KindUsers, "")
-	writeJSON(w, 201, u)
+// usersInBurrow is the answer to what Planner 1.x did itself and the portal
+// does now: adding, renaming, recolouring and deleting users.
+const usersInBurrow = "users are managed in Burrow"
+
+func writeUsersInBurrow(w http.ResponseWriter, allow string) {
+	w.Header().Set("Allow", allow)
+	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": usersInBurrow})
 }
 
+// usersAreBurrows answers 405 for a method the path no longer has; allow is
+// what it still has.
+func (s *Server) usersAreBurrows(allow string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { writeUsersInBurrow(w, allow) }
+}
+
+// updateUser changes a user's chip label and hotkey. The name and the
+// colour are the portal's: a body that has either is refused (405), whatever
+// else is in it.
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -147,36 +212,26 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name   *string `json:"name"`
-		Color  *string `json:"color"`
-		Short  *string `json:"short"`
-		Hotkey *string `json:"hotkey"`
+		Name   Opt[string] `json:"name"`
+		Color  Opt[string] `json:"color"`
+		Short  *string     `json:"short"`
+		Hotkey *string     `json:"hotkey"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, err)
 		return
 	}
-	u, err := s.st.UpdateUser(id, in.Name, in.Color, in.Short, in.Hotkey)
+	if in.Name.Set || in.Color.Set {
+		writeUsersInBurrow(w, "PATCH")
+		return
+	}
+	u, err := s.St.UpdateUserProfile(r.Context(), id, in.Short, in.Hotkey)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	s.publish(r, KindUsers, "")
 	writeJSON(w, 200, u)
-}
-
-func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
-	id, err := pathID(r)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	if err := s.st.DeleteUser(id); err != nil {
-		writeErr(w, err)
-		return
-	}
-	s.publish(r, KindUsers, "")
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // getPrefs returns the user's preferences with defaults applied.
@@ -186,7 +241,10 @@ func (s *Server) getPrefs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	prefs, err := s.st.UserPrefs(id)
+	if !s.ownOnly(w, r, id) {
+		return
+	}
+	prefs, err := s.St.UserPrefs(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -201,12 +259,15 @@ func (s *Server) updatePrefs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if !s.ownOnly(w, r, id) {
+		return
+	}
 	var in map[string]string
 	if err := decode(r, &in); err != nil {
 		writeErr(w, err)
 		return
 	}
-	prefs, err := s.st.UpdateUserPrefs(id, in)
+	prefs, err := s.St.UpdateUserPrefs(r.Context(), id, in)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -313,7 +374,7 @@ func (b *itemBody) patch() (store.Patch, error) {
 }
 
 func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
-	items, err := s.st.ListItems()
+	items, err := s.St.ListItems(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -327,7 +388,7 @@ func (s *Server) getItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	it, err := s.st.GetItem(id)
+	it, err := s.St.GetItem(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -350,7 +411,7 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	it, err := s.st.CreateItem(store.NewItem{Type: *in.Type, Patch: p})
+	it, err := s.St.CreateItem(r.Context(), store.NewItem{Type: *in.Type, Patch: p})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -379,7 +440,7 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	it, err := s.st.UpdateItem(id, p)
+	it, err := s.St.UpdateItem(r.Context(), id, p)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -394,7 +455,7 @@ func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := s.st.DeleteItem(id); err != nil {
+	if err := s.St.DeleteItem(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -408,12 +469,12 @@ func (s *Server) restoreItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := s.st.RestoreItem(id); err != nil {
+	if err := s.St.RestoreItem(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
 	}
 	s.publish(r, KindItems, "")
-	it, err := s.st.GetItem(id)
+	it, err := s.St.GetItem(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -427,7 +488,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	h, err := s.st.History(id)
+	h, err := s.St.History(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -446,7 +507,7 @@ func (s *Server) addDependency(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := s.st.AddDependency(in.BlockerID, in.BlockedID); err != nil {
+	if err := s.St.AddDependency(r.Context(), in.BlockerID, in.BlockedID); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -461,7 +522,7 @@ func (s *Server) removeDependency(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, store.ErrNotFound)
 		return
 	}
-	if err := s.st.RemoveDependency(a, b); err != nil {
+	if err := s.St.RemoveDependency(r.Context(), a, b); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -472,7 +533,7 @@ func (s *Server) removeDependency(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- settings
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	st, err := s.st.Settings()
+	st, err := s.St.Settings(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -486,7 +547,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	st, err := s.st.UpdateSettings(in)
+	st, err := s.St.UpdateSettings(r.Context(), in)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -503,7 +564,7 @@ func (s *Server) reorder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := s.st.Reorder(in.IDs); err != nil {
+	if err := s.St.Reorder(r.Context(), in.IDs); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -575,7 +636,7 @@ func (s *Server) listAttachments(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	as, err := s.st.ListAttachments(id)
+	as, err := s.St.ListAttachments(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -593,7 +654,7 @@ func (s *Server) uploadAttachments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Reject an unknown item before reading the body.
-	if _, err := s.st.ListAttachments(id); err != nil {
+	if _, err := s.St.ListAttachments(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -653,7 +714,7 @@ func (s *Server) uploadAttachments(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []store.Attachment{}
 	for _, u := range ups {
-		a, err := s.st.AddAttachment(id, u.name, u.contentType, u.data)
+		a, err := s.St.AddAttachment(r.Context(), id, u.name, u.contentType, u.data)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -673,7 +734,7 @@ func (s *Server) getAttachment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	a, data, err := s.st.GetAttachment(id)
+	a, data, err := s.St.GetAttachment(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -708,7 +769,7 @@ func (s *Server) deleteAttachment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := s.st.DeleteAttachment(id); err != nil {
+	if err := s.St.DeleteAttachment(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -723,12 +784,12 @@ func (s *Server) restoreAttachment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := s.st.RestoreAttachment(id); err != nil {
+	if err := s.St.RestoreAttachment(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
 	}
 	s.publish(r, KindItems, "")
-	a, err := s.st.GetAttachmentMeta(id)
+	a, err := s.St.GetAttachmentMeta(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return

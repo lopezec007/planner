@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 const weekday = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d).getDay(); };
 
@@ -8,17 +8,19 @@ test.afterEach(async ({ request }) => {
 
 test('settings page hosts the users list and the old #/users route still works', async ({ page }) => {
   await page.goto('/#/settings');
-  await expect(page.locator('h1')).toHaveText('Settings');
+  await expect(page.locator('main.page-settings .settings-page')).toBeVisible();
   await expect(page.locator('#settings-users .chip', { hasText: 'Eva' })).toBeVisible();
+  await expect(page.locator('#btn-settings')).toHaveAttribute('aria-current', 'page');
   await page.goto('/#/users');
-  await expect(page.locator('h1')).toHaveText('Settings');
-  // The gear opens Settings directly and the toolbar offers a way back.
-  await page.locator('#btn-back').click();
+  await expect(page.locator('main.page-settings .settings-page')).toBeVisible();
+  // The views in the title bar are the way back; the gear opens Settings directly.
+  await openView(page, 'table');
   await expect(page.locator('.row.parent').first()).toBeVisible();
-  await expect(page.locator('#nav')).toHaveCount(0); // the old tab bar is gone
+  await expect(page.locator('#btn-back')).toHaveCount(0); // the old Back button is gone
   await page.locator('#btn-settings').click();
-  await expect(page.locator('h1')).toHaveText('Settings');
-  await page.locator('#btn-back').click();
+  await expect(page.locator('main.page-settings .settings-page')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.row.parent').first()).toBeVisible();
   // The filter templates sit beside the Filters button and toggle the
   // filters: Backlog joins the Active template that is on by default.
   await page.locator('.search-preset[data-preset=backlog]').click();
@@ -29,7 +31,7 @@ test('settings page hosts the users list and the old #/users route still works',
 
 test('week start defaults to Saturday and can be changed', async ({ page }) => {
   await page.goto('/');
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   const weekDates = async () => page.locator('.timeline-tick.minor.week').evaluateAll((els) => els.map((e) => e.dataset.date));
   let dates = await weekDates();
   expect(dates.length).toBeGreaterThan(5);
@@ -39,7 +41,7 @@ test('week start defaults to Saturday and can be changed', async ({ page }) => {
   await page.locator('#setting-week-start').selectOption('1');
   await expect(page.locator('#setting-week-start')).toHaveValue('1');
   await page.goto('/');
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   dates = await weekDates();
   for (const d of dates) expect(weekday(d)).toBe(1);
 });
@@ -73,18 +75,18 @@ test('ongoing keys use the N prefix and the matrix renders with no tasks', async
   await page.goto('/');
   await expect(page.locator('.row.parent[data-type=ongoing] .key-text').first()).toHaveText(/^N-\d+$/);
   await page.goto('/#/ideas');
-  await page.locator('button[data-view=matrix]').click();
+  await openView(page, 'matrix');
   await expect(page.locator('#panel svg.matrix-plot')).toBeVisible();
 });
 
 test('unassigned items use the no-assignee colour in the matrix, and it is a setting', async ({ page, request }) => {
   await page.goto('/');
-  await page.locator('button[data-view=matrix]').click();
+  await openView(page, 'matrix');
   const pt = page.locator('#panel svg g.pt[data-key="T-10"]'); // Electrical rough-in: open, unassigned
   await expect(pt).toHaveAttribute('style', /--pt: #9aa3ad/);
   await request.patch('/api/settings', { data: { color_unassigned: '#ff00ff' } });
   await page.reload();
-  await page.locator('button[data-view=matrix]').click();
+  await openView(page, 'matrix');
   await expect(page.locator('#panel svg g.pt[data-key="T-10"]')).toHaveAttribute('style', /--pt: #ff00ff/);
 });
 

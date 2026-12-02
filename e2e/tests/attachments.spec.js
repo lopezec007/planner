@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 
 // Attachments: files on any item, listed in the expanded row; renderable
 // types open in a new tab, others download; removal is undoable.

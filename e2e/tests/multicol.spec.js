@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // The "Columns" width choice: on a window wide enough for two or more copies
 // of the table, the rows continue in further columns beside the first (one
@@ -138,11 +138,11 @@ test('Columns lays the table out in side-by-side columns on a very wide window, 
   await expect(page.locator('.table')).toHaveAttribute('data-table-cols', '2');
 
   // The Timeline's and Matrix's title-only table is never split, and Width is off there.
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   await expect(page.locator('.table.title-only')).toBeVisible();
   await expect(page.locator('.table.multicol')).toHaveCount(0);
   await expect(page.locator('#btn-multicol')).toBeDisabled();
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
   await expect(page.locator('.table')).toHaveClass(/multicol/);
 
   // Narrow and Wide leave it.
@@ -212,7 +212,7 @@ test('the number of columns can be fixed beside the Width group: Auto, or 2 to 6
   await page.locator('#btn-wide').click();
   await expect(page.locator('#multicol-count')).toHaveCount(0);
   await page.locator('#btn-multicol').click();
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   await expect(page.locator('#multicol-count')).toHaveCount(0);
 });
 
@@ -234,7 +234,7 @@ test('the headers of a multi-column table stay pinned where they rest while the 
     // At rest in the page gap under the title bar, like the single header (inside the table's frame in Flat).
     for (const t of rest.tops) expect(t - rest.bar).toBeCloseTo(layout === 'flat' ? 13 : 12, 0);
     await page.evaluate(() => window.scrollBy(0, 200));
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(80); // as far as the page goes
     const e = await edges();
     expect(e.bar).toBe(rest.bar);
     for (let i = 0; i < 2; i++) expect(Math.abs(e.tops[i] - rest.tops[i])).toBeLessThan(1);

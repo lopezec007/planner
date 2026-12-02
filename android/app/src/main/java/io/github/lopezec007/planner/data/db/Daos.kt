@@ -40,6 +40,12 @@ interface UserDao {
 
     @Query("UPDATE items SET assigneeId = :newId WHERE assigneeId = :oldId")
     suspend fun remapAssignee(oldId: Long, newId: Long)
+
+    @Query("UPDATE items SET ownerId = NULL WHERE ownerId = :id")
+    suspend fun clearOwner(id: Long)
+
+    @Query("UPDATE items SET assigneeId = NULL WHERE assigneeId = :id")
+    suspend fun clearAssignee(id: Long)
 }
 
 @Dao

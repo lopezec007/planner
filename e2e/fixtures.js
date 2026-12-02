@@ -1,0 +1,117 @@
+// What every spec starts from: `test` and `expect` (import them from here,
+// not from @playwright/test), who is using the app, and their preferences.
+//
+// Nobody logs in to Planner itself (the Burrow portal does that, and its own
+// tests cover it): here the binary is told who every request is from. The
+// tests' pages and `request` talk to an instance running as Evan; a second
+// instance on the same database runs as Sam (playwright.config.js).
+//
+// The preferences (view, Flat, sort, filters, the scratch pad's shape...)
+// belong to the user and live on the server, so a test would inherit what
+// the one before it left behind: `test` here puts Evan's back to the
+// defaults before each test.
+//
+// become(page, 'Sam') makes a page Sam's: from then on everything the page's
+// browser asks Evan's instance for is answered by Sam's instead (the address
+// bar, and so every relative goto, stays the same), which is what picking
+// another account used to do. become(page, 'Evan') undoes it. Reload or
+// navigate afterwards for the app to follow. The `request` fixture is not
+// affected: it is always Evan; asSam(request) asks as Sam.
+import { test as base, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+
+export { expect };
+
+const EVAN = () => new URL(process.env.PLANNER_E2E_BASE).origin;
+const SAM = () => new URL(process.env.PLANNER_E2E_SAM_BASE).origin;
+
+const isEvan = (url) => url.origin === EVAN();
+const toSam = (route) => route.continue({ url: route.request().url().replace(EVAN(), SAM()) });
+
+export async function become(page, name) {
+  const context = page.context();
+  await context.unroute(isEvan, toSam);
+  if (name === 'Sam') await context.route(isEvan, toSam);
+  else if (name !== 'Evan') throw new Error(`become: no instance runs as ${name} (Evan and Sam do)`);
+}
+
+/** The API as Sam: asSam(request).get('/api/me'). */
+export function asSam(request) {
+  const url = (path) => SAM() + path;
+  return {
+    get: (path, opts) => request.get(url(path), opts),
+    put: (path, opts) => request.put(url(path), opts),
+    patch: (path, opts) => request.patch(url(path), opts),
+    post: (path, opts) => request.post(url(path), opts),
+    delete: (path, opts) => request.delete(url(path), opts),
+  };
+}
+
+/** The preferences every user starts with (static/js/prefs.js PREF_DEFAULTS). */
+export const PREF_DEFAULTS = {
+  view: 'table', narrow: '0', multicol: '0', multicol_count: 'auto', flat: '0', collapsed: '[]', sort: '[]',
+  blocked_last: '0', closed_last: '0', bar_color: 'assignee', hidden_cols: '[]', parent_colors: 'custom',
+  task_colors: 'type', point_color: 'assignee', filters: '', matrix_labels: 'key', matrix_size: 'effort',
+  matrix_hide_closed: '0', scratch_open: '0', scratch_width: '320', scratch_split: '50', scratch_wrap: '1',
+};
+
+/** Users by name: {Evan: {id, name, color, short, hotkey, ...}, Sam: ..., Alex: ...}. */
+export async function users(request) {
+  const out = {};
+  for (const u of await (await request.get('/api/users')).json()) out[u.name] = u;
+  return out;
+}
+
+/** Put the preferences of the user an API speaks for (request: Evan; asSam(request): Sam) back to the defaults. */
+export async function resetPrefs(api, patch = {}) {
+  const me = (await (await api.get('/api/me')).json()).user;
+  const res = await api.patch(`/api/users/${me.id}/prefs`, { data: { ...PREF_DEFAULTS, ...patch } });
+  if (!res.ok()) throw new Error(`reset preferences of ${me.name}: ${res.status()} ${await res.text()}`);
+  return me;
+}
+
+/** The preferences of the user an API speaks for. */
+export async function prefsOf(api) {
+  const me = (await (await api.get('/api/me')).json()).user;
+  return (await api.get(`/api/users/${me.id}/prefs`)).json();
+}
+
+/** Go to a view by the title bar's navigation ('table', 'timeline' or
+ *  'matrix') and wait until it is drawn: a view is a page of its own, shown
+ *  a moment after the click, not in it. */
+export async function openView(page, name) {
+  await page.locator(`#nav a[href="#/${name}"]`).click();
+  await page.locator(`#main > [data-view="${name}"]`).waitFor();
+}
+
+/** Answer the dialog that is asking (Delete…): click its action. */
+export const confirm = (page, label = 'Delete') => page.locator('.modal-foot button', { hasText: label }).click();
+
+export const test = base.extend({
+  // Evan's preferences are the defaults when a test starts.
+  cleanPrefs: [async ({ request }, use) => { await resetPrefs(request); await use(); }, { auto: true }],
+});
+
+// Users are the portal's, so Planner's API cannot add one (405): a test that
+// needs a fourth user, or a virtual one, writes it where the portal would,
+// into the database's core schema, with psql.
+
+const sql = (text) => execFileSync('psql', [process.env.PLANNER_E2E_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-qAt', '-c', text], { encoding: 'utf8' }).trim();
+const quote = (s) => `'${String(s).replace(/'/g, "''")}'`;
+
+export const coreUsers = {
+  /** Add a user as the portal would; {virtual: true} for one that cannot log in. Returns its id. */
+  add: (name, { virtual = false, color = null } = {}) => Number(sql(
+    `INSERT INTO core.Users (Name, Color, Is_Virtual) VALUES (${quote(name)}, ${color ? quote(color) : 'NULL'}, ${virtual}) RETURNING ID`)),
+  /** Change a user's name or colour as the portal would. */
+  update: (id, { name, color }) => {
+    if (name != null) sql(`UPDATE core.Users SET Name = ${quote(name)} WHERE ID = ${Number(id)}`);
+    if (color != null) sql(`UPDATE core.Users SET Color = ${quote(color)} WHERE ID = ${Number(id)}`);
+  },
+  /** Remove a user (and the items' references to it). */
+  remove: (name) => {
+    sql(`UPDATE planner.Items SET Owner_ID = NULL WHERE Owner_ID IN (SELECT ID FROM core.Users WHERE Name = ${quote(name)});
+         UPDATE planner.Items SET Assignee_ID = NULL WHERE Assignee_ID IN (SELECT ID FROM core.Users WHERE Name = ${quote(name)});
+         DELETE FROM core.Users WHERE Name = ${quote(name)}`);
+  },
+};

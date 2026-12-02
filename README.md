@@ -5,28 +5,158 @@ full requirements.
 
 ## Build and run
 
-Requires Go 1.26+. No Node toolchain is needed to build or run; Node is only
-used for the browser tests.
+Planner 2.0 is an app behind the [Burrow](https://github.com/lopezec007/burrow)
+portal: the portal does the HTTPS and the logging in and passes each request
+on over a unix socket, saying whom it is from. Planner has no users or
+passwords of its own, and keeps its data in PostgreSQL, in a schema of the
+database it shares with the portal. (1.x was a stand-alone server over one
+SQLite file; [From 1.x](#from-1x-the-sqlite-file) has the way across.)
 
-    make build
-    ./planner -addr :8080 -db /var/lib/planner/planner.db
+Requires Go 1.26+ and PostgreSQL 15+. No Node toolchain is needed to build or
+run; Node is only used for the browser tests.
 
-Flags can also be given as environment variables `PLANNER_ADDR` and
-`PLANNER_DB`; `planner -version` prints the semantic version, its release
-date and the git build id (the version badge in the toolbar shows the same).
-The version and date live at the top of `main.go`; bump them when cutting a
-release. All data lives in
-the single SQLite file. The directory containing it must already exist.
+    make build          # ./planner, with the git description as its build id
+    make dist           # dist/planner: static linux/amd64, no cgo
+
+Planner uses Burrow's Go packages and shared front end
+(`github.com/lopezec007/burrow`, pinned by tag in `go.mod`). To build against
+a checkout beside this one instead, which is how the two are developed
+together, put a `go.work` (gitignored) in the repository root:
+
+    go 1.26.6
+    use (
+        .
+        ../burrow
+    )
+    replace github.com/lopezec007/burrow v0.2.0 => ../burrow
+
+For development there is no portal: `-dev-user` names the user every request
+is taken to be from.
+
+    createdb planner_dev        # once; the name must end in _dev
+    make demo                   # wipe it; users Evan, Sam and Alex; made-up work (scripts/seed.sh)
+    make run                    # http://127.0.0.1:8080 as Evan (DEV_USER=Sam for another), UI served from static/
+
+### Flags
+
+    planner [-addr unix:/run/planner/planner.sock] [-db postgres:///burrow?host=/var/run/postgresql]
+            [-schema planner] [-backup-dir DIR] [-static DIR] [-dev-user NAME]
+    planner -version
+    planner migrate       [-db URL] [-schema planner] [-backup-dir DIR]
+    planner import-sqlite -from FILE [-db URL] [-schema planner] [-backup-dir DIR]
+
+| Flag | Environment | Default | |
+|---|---|---|---|
+| `-addr` | `PLANNER_ADDR` | `unix:/run/planner/planner.sock` | `unix:PATH`, the socket the portal reaches Planner on, or `host:port` (development) |
+| `-db` | `PLANNER_DATABASE_URL` | `postgres:///burrow?host=/var/run/postgresql` | PostgreSQL connection URL |
+| `-schema` | `PLANNER_SCHEMA` | `planner` | the schema with Planner's tables; the portal's users are in `core` |
+| `-backup-dir` | `PLANNER_BACKUP_DIR` | `$STATE_DIRECTORY/backups` under systemd, else `./backups` | where the schema is dumped before a migration; `off` migrates without a dump |
+| `-static` | `PLANNER_STATIC_DIR` | (built in) | serve the UI from this directory, uncached (development) |
+| `-dev-user` | `PLANNER_DEV_USER` | | take every request to be from this user: development and tests only |
+
+`planner -version` prints the semantic version, its release date and the git
+build id (the version in the title bar shows the same). The version and
+date live at the top of `main.go`; bump them when cutting a release.
+
+On a TCP address without `-dev-user` Planner still believes the portal's
+headers, from anyone who can reach the port, and says so in the log: behind
+the portal it listens on the unix socket, which only the portal can open.
+
+## Data
+
+Everything is in PostgreSQL: schema `planner` of database `burrow`, beside
+the portal's schema `core`, which has the users. Planner's sessions run with
+`search_path = planner, core`; its role owns its own schema and may only read
+`core.Users`.
+
+    Item_Types, Statuses     the fixed vocabularies (Item_Types also holds each type's key counter)
+    Items                    Ongoing items, projects and tasks; Owner_ID and Assignee_ID -> core.Users
+    Status_History           every status an item has had, and when
+    Dependencies             blocker -> blocked
+    Attachments              files, as bytea
+    Settings                 the installation's settings (rows only for what differs from the defaults)
+    User_Profiles            what only Planner knows about a user: chip label and assignment key
+    User_Prefs               a user's view preferences
+    Scratch_Pads             one pad per user, and the shared one (User_ID NULL)
+
+Names follow the suite's conventions (`Capitalized_Snake_Case`, unquoted;
+`PK_`/`UN_`/`FK_`/`CK_`/`IX_`; `*_UTC` time stamps, `timestamp(0)`; `Is_*`
+flags); `internal/db/migrations/0001_schema.sql` is the commented schema.
+
+**Users are the portal's.** They are added, renamed, recoloured and deleted in
+Burrow. Rows that are only a user's settings (profile, preferences, pad) go
+with the user; work does not: the portal cannot delete a user who owns or is
+assigned a live item. Deleted items let their people go (who they were is
+kept aside, and comes back on restore if the user still exists).
+
+**Migrations** are the numbered files in `internal/db/migrations/`, built
+into the binary and applied on start (and by `planner migrate`, which then
+exits). A schema that already holds data is first dumped with `pg_dump` into
+the backup directory as `planner-pre-migration-<time>-v<version>.dump` (the
+newest five are kept); if the dump fails the schema is left alone and the
+service does not start. To go back: stop the service, install the previous
+binary, and
+
+    pg_restore --clean --if-exists -d burrow /var/lib/planner/backups/planner-pre-migration-....dump
+
+as the `planner` role. A released migration is never edited; schema changes
+are new files.
+
+**Concurrency.** Every change that reads items and then writes them (creating,
+editing, deleting and restoring, reordering, dependencies, the effort options)
+takes one advisory lock per schema inside its transaction, so the rules that
+span rows (no dependency cycles, one parent type, sibling order, keys never
+reused) hold whatever arrives at once. Reads take no lock.
+
+### From 1.x: the SQLite file
+
+`planner import-sqlite -from /var/lib/planner/planner.db` copies a Planner 1.x
+file (any 1.x version) into a migrated, still empty schema, in one
+transaction. It is run once, by `deploy/migrate-to-burrow.sh`, as PostgreSQL's
+superuser, because it writes the portal's users:
+
+- the file's users are matched to the portal's by name, whatever the case;
+  the ones the portal lacks are added with their colour and no password (they
+  choose one at their first login). If the portal then has no admin, its
+  lowest-numbered person becomes one;
+- every row is copied under its old id, with the users' ids rewritten (also
+  inside the stored filters); ids and keys go on where the file stopped;
+- it prints who became whom and what it copied, and refuses a schema that
+  already holds items.
+
+The file is first copied into the backup directory (`planner-1.x-<time>.db`,
+with its `-wal` if there is one; `-backup-dir off` skips that, and is what
+`deploy/migrate-to-burrow.sh` passes, having made the copy itself as
+`planner-pre-burrow-<time>.db`) and is never written to: the import works on a private copy in `$TMPDIR`. Time stamps lose
+their fractions of a second; nothing else changes. The file and that copy
+are the way back to 1.x.
 
 ## Using it
 
-1. Open **Settings** and add the people who will own or be assigned work. Each gets a colour (click the swatch to change it) that highlights
-   the Owner and Assignee columns everywhere, and a chip label of up to
-   three characters (initials, or the start of the name) that is what the
-   chips show; the full name is in the tooltip. A user can also be given a
-   **key** (one letter, in the Key column) for assigning them from the
-   keyboard, see step 3.
-2. The planner is a single page. **Active**, **Backlog** and **Ideas** beside
+1. **The title bar** is the one every Burrow app has. From the left: the
+   Burrow button (the other apps, and the portal's home page), Planner's
+   name, the three views as navigation (**Table**, **Timeline**, **Matrix**;
+   each is a page of its own, `#/table`, `#/timeline` and `#/matrix`, and
+   opening Planner without one goes to the view you used last), then the
+   page's own controls. At the far right: the version (hover it for the
+   release date and build), the gear, which opens **Settings**, and your
+   name, with a menu to log out or change your password. On a window
+   narrower than about 1700px the views' controls take a line of their own
+   under the navigation.
+
+   **The people who own or are assigned work are Burrow's users**: they
+   are added, renamed, given their colour and removed on Burrow's Users
+   page, and Planner lists every one of them, the ones who never log in
+   ("virtual" users, kept for work that belongs to somebody without an
+   account) included. A user's colour highlights the Owner and Assignee
+   columns everywhere. **Settings > Users** shows them all, with the two
+   things about a user that are Planner's own and are edited there (Enter
+   or leaving the field saves): a chip label of up to three characters
+   (initials, or the start of the name), which is what the chips show (the
+   full name is in the tooltip), and a **key** (one letter) for assigning
+   the user from the keyboard, see step 3. Behind the portal the section
+   links to Burrow's Users page for everything else.
+2. **Active**, **Backlog** and **Ideas** beside
    the search box are filter templates: Active sets To-Do, In-Progress and
    Validating plus anything closed in the last 14 days (the number of days
    is "Keep done and cancelled items for" in Settings; 0 drops closed items
@@ -37,9 +167,10 @@ the single SQLite file. The directory containing it must already exist.
    They fill the Filters panel, where you can adjust
    them (a number of days typed into "or closed within" there is your own
    and stays when the setting changes); Clear removes every filter and shows everything. The filter
-   settings are remembered per account like the other
-   preferences; the search text is not. The gear at the
-   far left opens Settings, which has an Items button to come back.
+   settings are remembered with your other
+   preferences; the search text is not. (Bookmarks of the old filter
+   routes, `#/active`, `#/backlog`, `#/ideas` and `#/all`, still work: they
+   set that filter and open the view you used last.)
    Active on its own hides Ongoing and Project rows without active tasks;
    Backlog and Ideas (alone or combined with Active) keep every Ongoing row
    so items can be added to them. Filters apply to each item's own status.
@@ -71,9 +202,10 @@ the single SQLite file. The directory containing it must already exist.
    durations configured in Settings (15m to 64h by default); an Ongoing or
    Project row shows the effort of the open tasks listed beneath it, and a
    badge in the page header, beside Sort, carries the total over every open
-   task in view (hover either for the done/cancelled part). Leaving the page (the gear, a filter route, the back button)
+   task in view (hover either for the done/cancelled part). Leaving the items (the gear, the back button)
    while a new row or a text edit is in progress shows a warning and stays
-   put; finish the edit (Enter) or discard it (Escape) first. Reloading or
+   put; finish the edit (Enter) or discard it (Escape) first. Going from
+   one view to another is not leaving: the new row comes along. Reloading or
    closing the tab asks the browser's usual confirmation.
 4. Expand a row with the ▸ at its right (the first of the row's buttons) for
    its description, its attachments and, for projects
@@ -182,36 +314,43 @@ the single SQLite file. The directory containing it must already exist.
    one above the Matrix have an **Ongoing / Project** mode that colours bars
    and points the same way.
 7. Table, Timeline and Matrix show the same filtered items.
-8. Deleting hides an item (and its tasks) from the UI; the rows stay in the
+8. Deleting (the bin on a row, which asks first) hides an item (and its tasks) from the UI; the rows stay in the
    database and keys are never reused. Each item's status history is kept and
    available at `/api/items/{id}/history`.
 9. **Ctrl+Z** (Cmd+Z) undoes the last change made in this browser session,
    up to 20 steps: edits, new items, deletions, moves, dependency changes
    and attachment uploads and removals. Inside a text field the browser's
    own undo applies.
-10. **Accounts**: the menu at the far right of the title bar says who you
-   are (one of the users from Settings; there is no password). A browser
-   that has not picked anyone gets the first user and remembers the choice.
+10. **Your preferences**: you are whoever is logged in to Burrow (your
+   name is at the far right of the title bar); there is no account to pick
+   in Planner.
    The view, Flat, the table width, collapsed parents, sort, hidden columns, filters,
    Timeline and Matrix colouring, the Colours menu, the Matrix labels and
-   dot size and the scratch pad layout are saved with the account, so they follow you to
-   any browser; until the first user exists they are kept in the browser.
+   dot size and the scratch pad layout are saved for you on the server, so they follow you to
+   any browser.
 11. **Live updates**: a change made in another browser (or from the Android
    app) shows up here within a moment, no refresh needed. A page waits
    while you are in the middle of an edit and catches up as soon as you
    finish it.
-12. **Scratch pad**: the notepad button at the far left of the title bar
+12. **Scratch pad**: the notepad button, the first of every page's controls
+   in the title bar,
    slides out a panel with two plain-text panes, a **Shared** one that
-   everyone sees and one for your account. They save as you type and other
+   everyone sees and one of your own. They save as you type and other
    browsers' edits appear live (never over a pane you are typing in). Drag
    the panel's right edge to resize it and the bar between the panes to
    change their split; **Wrap** toggles line wrapping. Width, split, Wrap
-   and open/closed are remembered with the account.
+   and open/closed are remembered with your preferences.
 
 "Today" and all date highlighting use the browser's timezone, not the
 server's. A project's status decides under which filter its tasks appear.
 
 ## Android app
+
+> **2.0 for the app (1.2):** the server is reached through the portal
+> (`https://burrow.example.com/planner`) with an API token as
+> `Authorization: Bearer`; the API is otherwise the same, except that users
+> can no longer be added, renamed, recoloured or deleted (405) and
+> `GET /api/users` has `is_virtual`. See [API](#api).
 
 A phone client lives in [android/](android/): Kotlin and Jetpack Compose,
 built for GrapheneOS first, offline-tolerant, talking to the same API over the
@@ -220,115 +359,292 @@ design and [android/SETUP.md](android/SETUP.md) for the toolchain;
 `make android`, `make android-test` and `make android-release` wrap the Gradle
 build.
 
-## Deploying on Debian
+## Install on Debian 13
 
-The app runs as a systemd service on a Debian 13 host; see `deploy/`. It
-listens on plain HTTP with no authentication, so keep it on a private network.
+Planner runs behind [Burrow](https://github.com/lopezec007/burrow), the
+portal: install that first, from its own checkout (its README says how). The
+portal has the port, the certificate, the users and the database; Planner
+is then one command:
 
-### Install
+```bash
+git clone git@github.com:lopezec007/planner.git && cd planner
+sudo deploy/install.sh                # builds with the local Go toolchain (Go 1.26+)
+```
 
-On a machine with Go, build a static linux/amd64 binary (no cgo, so it runs
-on any x86-64 Debian regardless of installed libraries):
+or, to build elsewhere and install a prebuilt binary:
 
-    make dist            # -> dist/planner, versioned from `git describe`
+```bash
+make dist                             # -> dist/planner (static linux/amd64 binary)
+sudo deploy/install.sh dist/planner
+```
 
-Then, on the target host as root, from a checkout of this repo:
+The script is idempotent (re-run it to upgrade) and:
 
-    sudo deploy/install.sh dist/planner      # or: sudo make install BIN=dist/planner
+1. stops if Burrow is not installed (it is built from the functions in
+   `/usr/local/lib/burrow/install-lib.sh`). It installs no packages:
+   PostgreSQL and its client tools came with Burrow;
+2. creates a system user `planner`, and in Burrow's database (`burrow`) a
+   role and a schema of the same name. The service connects over
+   PostgreSQL's local socket by *peer authentication*: the OS user
+   `planner` is let in as the database role `planner`, so there is no
+   database password to keep anywhere;
+3. on a machine that runs Planner 1.x, moves it behind Burrow, once (see
+   [Upgrading from 1.x](#upgrading-from-1x));
+4. installs `/usr/local/bin/planner`, `/etc/systemd/system/planner.service`
+   and `/etc/planner/planner.env`, and registers Planner with the portal
+   (`/etc/burrow/apps.d/planner.conf`, with its icon beside it), which
+   puts it on the launcher and adds the portal's user to the group
+   `planner`, so that the portal, and nothing else, can reach the socket;
+5. starts the service, which creates or upgrades its tables itself, and
+   prints the address. If the new binary does not start, the one from
+   before is put back and started.
 
-If Go is installed on the host you can omit the argument and the script builds
-the binary itself (`sudo make install`). The script is idempotent and:
+Planner is then at `https://<the portal>/planner/`. Everyone who can log in
+at the portal can use it; the users are the portal's, added on its Users
+page.
 
-- installs the binary to `/usr/local/bin/planner`
-- creates the `planner` system user (no shell, no home)
-- installs `deploy/planner.service` to `/etc/systemd/system/`
-- creates `/etc/planner/planner.env` from `deploy/planner.env.example` if it
-  does not already exist (an existing file is never overwritten), and keeps a
-  current copy of the example alongside it
-- runs `systemctl daemon-reload`, enables the service, (re)starts it, and
-  prints the URL
+**Upgrading** is the same command from an updated checkout, or the button on
+the portal's Updates page, which fetches this checkout's newest `v*` tag and
+runs the installer from it. The configuration and the data are left alone.
+A new version that changes the schema dumps it first (see
+[Backup and restore](#backup-and-restore)).
+
+**The Android app** (1.2 or later) takes the address
+`https://<the portal>/planner` and an API token: an admin makes one on the
+portal's API tokens page, for the app `planner` (or, on the server:
+`sudo -u burrow burrow token add -app planner -name phone`).
+
+**Uninstalling.** `sudo deploy/uninstall.sh` stops and removes the service,
+the unit and the binary and takes Planner off the launcher; it keeps the
+data (the schema), `/etc/planner`, `/var/lib/planner` and the system user.
+With `--purge` it also drops the schema and the database role and removes
+those, after asking for the schema's name. Burrow's users stay, and so does
+a Planner 1.x SQLite file in `/var/lib/planner` (it is left there, root's).
+
+### Upgrading from 1.x
+
+Planner 1.x was a server of its own: one SQLite file
+(`/var/lib/planner/planner.db`), plain HTTP on a port (8080), a list of
+names anyone could pick from. 2.0 keeps its data in Burrow's PostgreSQL
+database and is reached through the portal, by people who have logged in
+there.
+
+**Before you start**
+
+- Install Burrow and log in to it once (its first user is its admin). If you
+  give its users the names they have in Planner, they are matched; the case
+  of the letters does not matter.
+- **Synchronise the Android app** against the old server, on every phone,
+  and leave it alone until the upgrade is done. The app keeps the edits it
+  has not sent yet for the server at the address it knows; entering the new
+  address makes it start afresh, and those edits are dropped.
+
+**The upgrade** is the installer of this version, on the machine that runs
+1.x:
+
+```bash
+git pull && sudo deploy/install.sh
+```
+
+It finds the 1.x installation and moves it with
+`deploy/migrate-to-burrow.sh`, in this order:
+
+1. stops 1.x, and copies the SQLite file, with its write-ahead log, to
+   `/var/lib/planner/backups/planner-pre-burrow-<UTC time>.db`. The file
+   itself is never written to, moved or deleted;
+2. creates Planner 2's tables (`planner migrate`, as the user `planner`) and
+   imports the file (`planner import-sqlite`, as PostgreSQL's superuser, in
+   one transaction; [From 1.x: the SQLite file](#from-1x-the-sqlite-file) has
+   the rules). **Users** are matched to Burrow's by name; the ones Burrow
+   lacks are added with their colour and *without a password*. If Burrow has
+   no admin, its first user becomes one. It prints who became whom;
+3. checks that what arrived is what the file has, and leaves a note beside
+   the file (`planner.db.moved-to-burrow`);
+4. replaces `/etc/planner/planner.env` (the old one is kept as
+   `planner.env.pre-burrow`). Nothing is carried over: 1.x had the port and
+   the file's path to set, and 2.0 has neither.
+
+Then it installs and starts 2.0 as above. The 1.x binary is kept as
+`/usr/local/bin/planner.pre-burrow`.
+
+If the import fails (the message says why: for instance a user whose name
+is longer than the 127 characters Burrow allows), the schema is emptied
+again, nobody has been added to Burrow, **1.x is started again** and serves
+as before; put right what the message names and run the installer again. If
+something fails after the data is over, 1.x stays stopped, the last message
+says so, and running the installer again carries on from there.
+
+**Afterwards**
+
+- Planner is at `https://<the portal>/planner/`. Nothing listens on port 8080
+  any more: a firewall rule for it can go, and bookmarks need the new
+  address.
+- Everyone logs in at the portal. **Whoever was added without a password
+  chooses one at their first login, and until then anyone who can reach the
+  portal can choose it for them: have them log in soon.**
+- Users are added, renamed, recoloured and deleted on the portal's Users
+  page; Planner's Settings keeps their chip label and assignment key.
+- On each phone: update the app to 1.2 or later, then enter the new address
+  (`https://<the portal>/planner`) and an API token (above) in its Setup.
+- Once all is well, the SQLite file can go; the installer's output has the
+  command. Until then it is the way back.
+
+**A phone that was not synchronised** still has its unsent edits as long as
+its address has not been changed. Go back to 1.x (below), let the phone
+synchronise, and upgrade again with the file as it then is.
+
+**The way back to 1.x.** The SQLite file is as it was at the moment of the
+move; what was entered in 2.0 since is not in it.
+
+```bash
+sudo deploy/uninstall.sh                                  # 2.0 off; the data in Burrow's database is kept
+sudo cp /etc/planner/planner.env.pre-burrow /etc/planner/planner.env
+git checkout v1.8.0 && sudo deploy/install.sh             # 1.x's own installer; it serves the file again
+```
+
+**And forward again.** The installer does not import a file twice, and it
+does not choose between two sets of data: when the file was written to
+after the move (1.x ran again), it stops, changes nothing, and names the two
+ways on:
+
+```bash
+# carry on with what Burrow's database has (what 1.x was given since stays behind in the file):
+sudo touch /var/lib/planner/planner.db.moved-to-burrow
+
+# or: import the file as it is now (what Planner 2 has in Burrow's database is deleted):
+sudo -u postgres psql burrow -c 'DROP SCHEMA planner CASCADE' -c 'CREATE SCHEMA planner AUTHORIZATION planner'
+sudo rm -f /var/lib/planner/planner.db.moved-to-burrow
+```
+
+then `sudo deploy/install.sh` from the 2.0 checkout. A second import matches
+everyone by name (they are Burrow's users by now), so nobody is added twice
+and passwords are kept.
+
+`deploy/rehearse.sh` (`make rehearse`) plays all of this through, as root in
+a throwaway namespace: 1.8.0 installed and filled, a move that fails, the
+move, every answer of 1.8 compared with 2.0's through the portal, the way
+back and forward both ways, and the purge.
 
 ### Configuration
 
-`/etc/planner/planner.env` holds `KEY=VALUE` lines read by systemd:
+`/etc/planner/planner.env` (`KEY=VALUE` lines; root's, readable by the
+service; never overwritten by the installer). After editing:
+`sudo systemctl restart planner`. Everything has a default, and a normal
+installation sets nothing.
 
-    PLANNER_ADDR=0.0.0.0:8080            # listen address; default reaches the whole LAN
-    PLANNER_DB=/var/lib/planner/planner.db
+| Variable | Default | |
+|---|---|---|
+| `PLANNER_ADDR` | `unix:/run/planner/planner.sock` | the socket the portal reaches Planner on. The path is also in the registry entry (`SOCKET=` in `/etc/burrow/apps.d/planner.conf`): change both or neither |
+| `PLANNER_DATABASE_URL` | `postgres:///burrow?host=/var/run/postgresql` | Burrow's database, over the local socket, as the role `planner` |
+| `PLANNER_SCHEMA` | `planner` | the schema with Planner's tables |
+| `PLANNER_BACKUP_DIR` | `/var/lib/planner/backups` | where the schema is dumped before a migration; `off` migrates without a dump. Another directory also needs a `ReadWritePaths=` line in the unit |
+| `PLANNER_DEV_USER` | | development only: never set it on a server |
 
-Both are optional; the defaults above are built into the unit. After editing
-run `systemctl restart planner`. Logs go to the journal:
-`journalctl -u planner -f`.
+The port, the certificate and the users are the portal's
+(`/etc/burrow/burrow.env`). Planner's place on the launcher is its registry
+entry, `/etc/burrow/apps.d/planner.conf`, which the installer writes:
+`ORDER=20`, and `TOKEN_PATHS="/api/"`, which is what lets an API token (the
+Android app) use Planner's API. Logs: `journalctl -u planner -f`.
 
-The unit runs with `ProtectSystem=strict` and related hardening, so the only
-writable location is the state directory `/var/lib/planner` (created and owned
-by systemd via `StateDirectory=`). If you point `PLANNER_DB` elsewhere, add
-that directory to `ReadWritePaths=` in the unit. To listen on a port below
-1024, see the capability note in `deploy/planner.service`.
+### Security
 
-### Where the data lives
+Planner has no HTTPS, no login and no sessions of its own: the portal does
+them, for every app behind it, and its README's Security section is where
+they are described (the certificate, passwords and how they are stored,
+the session cookie, the refusal of cross-site requests, admins, API
+tokens). What is Planner's own:
 
-Everything is in `/var/lib/planner/planner.db`. SQLite runs in WAL mode, so
-`planner.db-wal` and `planner.db-shm` sit next to it while the service is
-running; they are part of the database state, not temp files.
+- **It listens on a unix socket only**, `/run/planner/planner.sock`, in a
+  directory only the user and group `planner` can enter. The portal's user
+  (`burrow`) is a member of that group; nothing else on the machine can
+  connect. The portal tells Planner who is asking, and Planner believes
+  it, which is sound only because nothing else can reach the socket. Do not
+  give Planner a TCP address on a server (`PLANNER_ADDR`), and never set
+  `PLANNER_DEV_USER` on one.
+- **No permissions**: everyone who can log in at the portal can read and
+  change everything in Planner, attachments included. Only a user's own
+  preferences and scratch pad are theirs alone.
+- **API tokens open the whole API** (`/planner/api/`), and nothing else: not
+  the pages, not the portal's own API. A token stands for a program, not a
+  person: with one, any user's preferences and scratch pad can be read and
+  written, and changes carry no user. Whoever holds a token can read and
+  change everything in Planner; an admin makes and deletes them on the
+  portal's API tokens page, and deleting one shuts its holder out at once.
+- **Users added by the move from 1.x have no password** until they first
+  log in: see [Upgrading from 1.x](#upgrading-from-1x).
+- Attachments are anyone's uploads, served from the portal's own origin:
+  they go out with `X-Content-Type-Options: nosniff`, as downloads unless
+  the browser can show the type, and the types that could run script
+  (HTML, SVG and the like) under `Content-Security-Policy: sandbox`.
+  Descriptions are Markdown rendered through a sanitiser.
+- Data is not encrypted by Planner at rest; it relies on the encrypted disk
+  underneath PostgreSQL. It makes no outbound connections. The systemd unit
+  runs the service as an unprivileged user under a tight sandbox (read-only
+  file system apart from its state and runtime directories, private `/tmp`,
+  no capabilities, no listening port).
 
-### Upgrade
+### Backup and restore
 
-Build a new binary and re-run the installer; it replaces the binary and unit
-and restarts the service, leaving the env file and database alone:
+All state is in PostgreSQL, attachments included: Planner's tables are the
+schema `planner` of the database `burrow`. They refer to the portal's users
+(schema `core`), so the dump to keep is the one of the whole database, which
+covers the portal and every app behind it (Burrow's README):
 
-    make dist && sudo deploy/install.sh dist/planner
+```bash
+sudo -u postgres pg_dump -Fc burrow > burrow-$(date +%F).dump
+```
 
-Or by hand: copy the new binary over `/usr/local/bin/planner` and run
-`systemctl restart planner`. Schema migrations run automatically at startup;
-before migrating an existing database the service first writes a copy next to
-it (`planner.db.bak-<timestamp>-v<version>`) and logs the path, so a failed
-upgrade can be rolled back by stopping the service and copying it back.
+Planner's part can be dumped and put back by itself, into the installation
+it came from (the users it refers to must still be there):
 
-### Backup
+```bash
+sudo -u postgres pg_dump -Fc -n planner burrow > planner-$(date +%F).dump
+sudo systemctl stop planner
+sudo -u postgres psql burrow -c 'DROP SCHEMA planner CASCADE'
+sudo -u postgres pg_restore -d burrow planner-2026-12-01.dump
+sudo systemctl start planner
+```
 
-The database is a single file, so it fits any file-level backup tool such as
-restic. Two safe approaches:
+**Before a migration.** When a new version of Planner starts on a schema
+that is behind, it first dumps the schema with `pg_dump` to
+`planner-pre-migration-<UTC time>-v<old schema version>.dump` in
+`PLANNER_BACKUP_DIR`, and only then migrates. The newest five such dumps are
+kept. If the dump cannot be made (no `pg_dump`, the directory is not
+writable, the disk is full) the schema is left untouched and the service
+stops with the reason in its log; `PLANNER_BACKUP_DIR=off` is the way to
+migrate anyway. To go back to the old version, restore the dump as above
+and install the old binary (the installer keeps the one from before as
+`/usr/local/bin/planner.prev`). The directory is readable by the service
+user only.
 
-1. Snapshot with SQLite (most robust; produces a consistent single file with
-   no `-wal` companion, and works while the service is running):
-
-       sqlite3 /var/lib/planner/planner.db ".backup /var/backups/planner.db"
-
-   then point restic at `/var/backups/planner.db`. `sqlite3` is in the Debian
-   package of the same name. Run it as root or as the `planner` user; the
-   state directory is mode 0750.
-
-2. Copy the files directly. Because WAL mode is used, copying `planner.db`
-   together with `planner.db-wal` (if present) while the service runs yields a
-   usable database; backing up `planner.db` alone can miss the most recent
-   writes still in the WAL. Stopping the service first
-   (`systemctl stop planner`) checkpoints the WAL and makes a plain copy of
-   `planner.db` exact.
-
-To restore: stop the service, replace `/var/lib/planner/planner.db` (removing
-any stale `-wal`/`-shm` files), `chown planner:planner` it, and start the
-service.
-
-### Uninstall
-
-    sudo deploy/uninstall.sh
-
-This stops and disables the service and removes the unit and binary. It
-deliberately leaves `/var/lib/planner` (the database), `/etc/planner`, and the
-`planner` user in place; remove them yourself if you want a clean slate.
+**From 1.x.** `/var/lib/planner/backups/planner-pre-burrow-<UTC time>.db`
+(with a `-wal` file beside it, which belongs to it) is the SQLite file as it
+was when it was moved; the file itself is still at
+`/var/lib/planner/planner.db`. Neither is used by 2.0, and both hold every
+attachment: delete them once the move has proved itself.
 
 ## Development
 
 Layout:
 
-    main.go               HTTP server, embeds static/
-    internal/store        SQLite persistence, validation, soft delete, status history
-    internal/api          JSON API handlers (see package doc for conventions), the event stream, the scratch pad
+    main.go               flags, the two subcommands, the HTTP server; embeds static/
+    internal/db           the schema: migrations/, and the pool, migrator and backup over Burrow's db package
+    internal/store        PostgreSQL persistence (pgx), validation, soft delete, status history
+    internal/api          JSON API handlers (see package doc for conventions), who is asking (me.go),
+                          the event stream, the scratch pad
+    internal/importer     `planner import-sqlite`
+    internal/legacy       Planner 1.8's SQLite store, as it was: the importer opens 1.x files with it
+    internal/testdb       a migrated, empty schema pair per test
+    cmd/devtool           reset a scratch database (schemas core and planner), add users to it
     static/               Frontend: vanilla ES modules, no build step
-      js/app.js           hash router, toolbar, account menu, page rendering, the edit guard
+      js/app.js           the startApp() call (Burrow's shared shell: title bar, routes, user menu),
+                          old routes, the edit guard, Ctrl+Z
+      js/core.js          what the pages share: reload and re-render, colours from Settings
+      js/pages/items.js   the Table, Timeline and Matrix pages: toolbar and rendering
+      js/pages/settings.js  the Settings page
       js/realtime.js      server-sent events: reloads the page when another client changes something
-      js/scratch.js       the scratch pad panel (shared and per-account panes)
-      js/prefs.js         per-account preferences (server) or per-browser (localStorage)
+      js/scratch.js       the scratch pad panel (the shared pane and the user's own)
+      js/prefs.js         the user's preferences, kept on the server
       js/sort.js          column sort: comparator, header-click rule, Sort menu
       js/columns.js       column definitions, widths, hidden columns and the Columns menu
       js/icons.js         inline SVG icons for the toolbar
@@ -341,37 +657,89 @@ Layout:
       js/cells.js         inline-editable cells, new-row draft, dependency and attachment panels
       js/timeline.js      Timeline (Gantt) view
       js/matrix.js        Matrix (scatter) view
-      js/settings.js      Settings page (week start, default status, closed-item window, row colours)
-      js/users.js         Users section of Settings
+      js/settings.js      the Settings sections (week start, default status, closed-item window, row colours)
+      js/users.js         Users section of Settings: the portal's users, chip label and key
       js/search.js        search box, filter templates and the filter popover (supersede rule lives here)
-      css/app.css         theme tokens + table; one css file per feature module
-    scripts/seed.sh       sample data for a running instance
+      css/app.css         Planner's own tokens and the item table, over Burrow's tokens.css and base.css;
+                          one css file per feature module
+    scripts/seed.sh       sample data, through the API of a running instance or (--db) into a database
     deploy/               systemd unit, env example, install/uninstall scripts
     e2e/                  Playwright browser tests (seeded fresh per run)
 
+The binary also serves Burrow's shared front end (its `ui` package) under
+`_ui/`, beside `static/`.
+
 Commands:
 
-    make test     # go vet + unit tests
-    make e2e      # browser tests (first run: npm install + npx playwright install chromium)
-    make run      # dev server on :8080 with dev.db; then scripts/seed.sh to add sample data
+    make test     # go vet + tests; the database tests need PLANNER_TEST_DATABASE_URL and skip without it
+    make e2e      # browser tests; needs PLANNER_E2E_DATABASE_URL (first run: npm install + npx playwright install)
+    make demo     # wipe the dev database (DEV_DB) and fill it with users and made-up work
+    make run      # dev server on 127.0.0.1:8080 as DEV_USER, UI from static/
     make dist     # static linux/amd64 binary in dist/ (CGO_ENABLED=0)
-    make install  # install as a systemd service on this host (root; see Deploying)
+    make install  # install behind Burrow on this host (root; see Install on Debian 13)
+    make rehearse # the move from 1.8 and everything else deploy/ does, as root in a throwaway namespace (needs ../burrow)
 
-API summary (all JSON):
+The tests want a database they may create schemas in; each test works in a
+throwaway pair of them (Planner's and a stand-in for the portal's), so they
+run in parallel and leave nothing behind:
 
-    GET    /api/users                 PATCH /api/users/{id}  {name?, color?, short?, hotkey?}  (hotkey: one letter,
-                                      "" for none; 400 when another user has it)
-    POST   /api/users {name, color?, short?}  DELETE /api/users/{id}   (409 if referenced)
+    createdb planner_test
+    PLANNER_TEST_DATABASE_URL='postgres:///planner_test?host=/var/run/postgresql' make test
+
+`internal/legacy` keeps 1.8's own tests, SQLite migrations included, which
+need no database.
+
+The browser tests want a database of their own, which every run wipes (its
+name must end in `_e2e`), and `psql` on the PATH (a few tests add or rename a
+user where the portal would, in `core`):
+
+    createdb planner_e2e
+    PLANNER_E2E_DATABASE_URL='postgres:///planner_e2e?host=/var/run/postgresql' make e2e
+
+`e2e/playwright.config.js` builds the binary and starts it twice on that
+database, as Evan (whom the tests' pages are) and as Sam (`become(page,
+'Sam')` in `e2e/fixtures.js` hands a page to the second), with a stand-in for
+the portal that mounts the first under `/planner/` (`prefix.spec.js`). Every
+spec runs in Chromium and again in Firefox; `npx playwright test
+--project=firefox` (in `e2e/`) runs one browser alone.
+
+A scratch database for anything else (the name must end in `_dev`, `_test`
+or `_e2e`; devtool refuses others):
+
+    go run ./cmd/devtool reset URL                   # drop everything; schemas core and planner, migrated
+    go run ./cmd/devtool users URL Evan Sam Alex     # add users to Core (the first becomes the admin)
+    scripts/seed.sh --db URL ./planner               # the made-up work, given to Evan, Sam and Alex
+
+## API
+
+All JSON; errors are `{"error": "message"}`. Every route but
+`GET /api/version` needs an identity, which the portal supplies: a logged-in
+browser's session (a user), or an API token issued in the portal for Planner
+(no user: that is how the Android app gets in, on the whole API). Without
+one the answer is 401 `{"error": "not logged in"}`. Under the portal the paths
+below are under `/planner/`.
+
+    GET    /api/version               {version, date, build}; needs no identity
+    GET    /api/me                    {"user": {id, name, color, is_admin}}: the logged-in user (color is the
+                                      portal's, null when there is none); 401 for a token
+    GET    /api/users                 [{id, name, color, short, hotkey, created_at, is_virtual}]: every user of the
+                                      portal; color is never null (the portal's, else one from Planner's palette
+                                      by id); is_virtual: someone work can be given to who cannot log in
+    PATCH  /api/users/{id}  {short?, hotkey?}  (hotkey: one letter, "" for none; 400 when another user has it)
+    POST   /api/users, DELETE /api/users/{id}, PATCH with name or color:
+                                      405 {"error": "users are managed in Burrow"}
     GET    /api/users/{id}/prefs      PATCH /api/users/{id}/prefs {key: value}
                                       (view, narrow, multicol, multicol_count, flat, collapsed, sort, blocked_last, bar_color,
                                        hidden_cols, closed_last, parent_colors, task_colors, point_color, filters,
                                        matrix_labels, matrix_size, matrix_hide_closed, scratch_open, scratch_width,
                                        scratch_split, scratch_wrap)
     GET    /api/users/{id}/scratch    PUT /api/users/{id}/scratch {text}   the user's scratch pad {text, updated_at}
+                                      prefs and scratch: a session may use only its own id (403); a token any
     GET    /api/scratch               PUT /api/scratch {text}              the shared scratch pad (1 MiB cap)
     GET    /api/events                server-sent events: {"kind": items|users|settings|scratch, "scope"?,
                                       "client", "rev"} after every change; "client" echoes the X-Planner-Client
-                                      header of the request that made it, so a page can ignore its own changes
+                                      header of the request that made it, so a page can ignore its own changes.
+                                      (Changes made to users in the portal come with no event.)
     GET    /api/items                 all live items, ordered by parent then sort_order
     POST   /api/items {type, title, parent_id?, ...}
     GET    /api/items/{id}            PATCH /api/items/{id}  partial; null clears
@@ -399,4 +767,10 @@ Ongoing's or Project's own "#rrggbb", or "" for the type colour), sort_order,
 created_at, updated_at, closed_at (set while status is done/cancelled),
 blocked_by and blocks (ids of live projects/tasks), attachments (metadata:
 id, name, content_type, size, created_at). Attachment bytes are stored in the
-SQLite file, so the single-file backup story still holds.
+database, so a dump of the schema has everything.
+
+Against 1.8 the JSON is the same field for field (the Android app's models
+decode both), with the changes to the users' routes above and these, which
+PostgreSQL's types bring: time stamps are whole seconds
+(`2026-12-01T18:30:00Z`), a title has at most 255 characters, and text may
+not contain NUL characters (400).

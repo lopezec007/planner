@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // Direct manipulation in the side views: dragging timeline bars to change
 // dates, dragging matrix points to change urgency/importance, dependency-
@@ -24,7 +24,7 @@ test('a missing start fades in from the latest blocker end; a missing end fades 
     await request.patch(`/api/items/${beds.id}`, { data: { start_date: null } });
     await request.patch(`/api/items/${countertops.id}`, { data: { end_date: null, start_date: ymd(-10) } });
     await page.goto('/#/all');
-    await page.locator('button[data-view=timeline]').click();
+    await openView(page, 'timeline');
     const g = await barFor(page, garden.id).boundingBox();
     const k = await barFor(page, kitchen.id).boundingBox();
     expect(Math.abs(g.x - (k.x + k.width))).toBeLessThan(1.5); // starts exactly where the latest blocker ends
@@ -45,7 +45,7 @@ test('dragging a timeline bar moves its dates; dragging an edge resizes', async 
   const elec = await byTitle(request, 'Electrical rough-in'); // start +2, end +9
   try {
     await page.goto('/#/all');
-    await page.locator('button[data-view=timeline]').click();
+    await openView(page, 'timeline');
     const ppd = parseFloat(await page.locator('.timeline-canvas').getAttribute('data-ppd'));
     // Move the whole bar three days later.
     let bb = await barFor(page, elec.id).boundingBox();
@@ -84,7 +84,7 @@ test('dragging a matrix point changes urgency and importance', async ({ page, re
   const gutters = await byTitle(request, 'Clean gutters'); // urgency 7, importance 4
   try {
     await page.goto('/#/all');
-    await page.locator('button[data-view=matrix]').click();
+    await openView(page, 'matrix');
     const bg = await page.locator('.matrix-plot .plot-bg').boundingBox();
     const cellX = bg.width / 11, cellY = bg.height / 11;
     const dot = page.locator(`.matrix-plot .pt[data-id="${gutters.id}"] .dot`);
@@ -115,7 +115,7 @@ test('dates can be created on the timeline (empty rows and faded ends) and remov
   const budget = await byTitle(request, 'Review budget');   // start only
   try {
     await page.goto('/#/all');
-    await page.locator('button[data-view=timeline]').click();
+    await openView(page, 'timeline');
     const ppd = parseFloat(await page.locator('.timeline-canvas').getAttribute('data-ppd'));
     const todayX = async () => (await page.locator('.timeline-today').boundingBox()).x;
     const band = page.locator(`.timeline-row[data-id="${fence.id}"]`);
@@ -166,7 +166,7 @@ test('dates can be created on the timeline (empty rows and faded ends) and remov
 
 test('month boundaries paint above week boundaries', async ({ page }) => {
   await page.goto('/#/all');
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   const z = async (sel) => Number(await page.locator(sel).first().evaluate((e) => getComputedStyle(e).zIndex));
   expect(await z('.timeline-tick.month')).toBeGreaterThan(await z('.timeline-tick.week'));
 });

@@ -1,11 +1,11 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 async function openPlan(page) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/#/all');
   await expect(page.locator('.row[data-id].parent').first()).toBeVisible();
-  await page.locator('.toolbar button[data-view="timeline"]').click();
+  await openView(page, 'timeline');
   await expect(page.locator('#panel .timeline-canvas')).toBeVisible();
   return errors;
 }
@@ -136,7 +136,7 @@ test('bars are styled by assignee, status and blocked, and show a tooltip', asyn
 
 test('switching back to table view restores the full columns', async ({ page }) => {
   await openPlan(page);
-  await page.locator('.toolbar button[data-view="table"]').click();
+  await openView(page, 'table');
   await expect(page.locator('.table.title-only')).toHaveCount(0);
   await expect(page.locator('#panel')).toHaveCount(0);
 });
@@ -148,7 +148,7 @@ test('scroll position survives re-renders and page changes (today stays in view)
     return t.left >= s.left && t.left <= s.right;
   });
   await page.goto('/#/all');
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   expect(await todayInView()).toBe(true);
   // Edit and cancel a title beside the timeline (re-renders the timeline twice).
   const row = page.locator('.row[data-id].task', { hasText: 'Demo old cabinets' });
@@ -158,10 +158,10 @@ test('scroll position survives re-renders and page changes (today stays in view)
   expect(await todayInView()).toBe(true);
   // Another page's timeline opens at the same window.
   await page.goto('/#/everything');
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   await page.waitForTimeout(200);
   expect(await todayInView()).toBe(true);
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
 });
 
 // ---- dependency connectors ----

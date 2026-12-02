@@ -22,3 +22,8 @@ android/.kotlin/
 android/.idea/
 *.apk
 *.aab
+
+# Built against the local Burrow checkout (see README, "Building")
+go.work
+go.work.sum
+/backups/

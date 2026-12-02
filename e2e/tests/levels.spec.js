@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // Urgency and importance values can be described in Settings; the text shows
 // on mouseover of the value in the table (Nested and Flat) and of the axis
@@ -92,7 +92,7 @@ test('the table shows a value\'s description on mouseover, in Nested and Flat', 
 
 test('the Matrix axis numbers and names carry the descriptions', async ({ page, request }) => {
   await page.goto('/#/all');
-  await page.locator('.toolbar button[data-view="matrix"]').click();
+  await openView(page, 'matrix');
   await expect(page.locator('.matrix-plot')).toBeVisible();
   const tick = (axis, v) => page.locator(`.matrix-plot .tick[data-axis=${axis}][data-value="${v}"]`);
   await expect(page.locator('.matrix-plot .tick[data-axis=urgency]')).toHaveCount(11);

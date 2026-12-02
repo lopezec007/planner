@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, openView } from '../fixtures.js';
 
 // Icon toolbar with tooltips, tiny sort-position badges, hidable columns,
 // the firm-date pin, attachments beside the dependencies, key-only
@@ -17,15 +17,20 @@ test('toolbar buttons are icons with mouseover descriptions and accessible names
     expect((await b.getAttribute('title') || '').length).toBeGreaterThan(5);
     expect((await b.textContent()).trim().length).toBeLessThan(3); // no words (at most "+N")
   }
-  for (const v of ['table', 'timeline', 'matrix']) {
-    await expect(page.locator(`button[data-view=${v}]`).locator('svg')).toHaveCount(1);
-    expect((await page.locator(`button[data-view=${v}]`).getAttribute('title')).toLowerCase()).toContain(v);
-  }
+  // The views are the title bar's navigation, in words, as in every Burrow app.
+  expect(await page.locator('#nav a').allTextContents()).toEqual(['Table', 'Timeline', 'Matrix']);
+  await expect(page.locator('#nav a[aria-current="page"]')).toHaveText('Table');
   await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('title', /To-Do, In-Progress and Validating/);
-  expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(60); // one line at 1500px
+  // The items' controls have a line of their own under the navigation at 1500px: two lines, no more.
+  const lines = async () => new Set(await page.locator('.topbar').evaluate((bar) => [...bar.querySelectorAll('button, a, input, select')]
+    .filter((n) => n.offsetParent).map((n) => Math.round((n.getBoundingClientRect().top + n.getBoundingClientRect().bottom) / 20)))).size;
+  expect(await lines()).toBe(2);
+  expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(100);
+  // Settings has only the scratch pad button there: one line.
   await page.goto('/#/settings');
-  await expect(page.locator('#btn-back')).toHaveAttribute('title', 'Back to the items');
-  await expect(page.locator('#btn-back svg')).toHaveCount(1);
+  await expect(page.locator('#toolbar #btn-scratch')).toBeVisible();
+  await expect(page.locator('#toolbar button')).toHaveCount(1);
+  expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(60);
 });
 
 test('sort-position badges sit under the arrow, whole, and the Urg/Imp labels stay visible', async ({ page }) => {
@@ -91,9 +96,9 @@ test('columns can be hidden and shown from the Columns menu, per user, and the d
   await expect(page.locator('.row.task .parent-ref')).toHaveCount(0);
   await page.locator('#columns-panel input[data-column=parent]').check();
   await page.locator('#btn-nested').click();
-  await page.locator('button[data-view=timeline]').click();
+  await openView(page, 'timeline');
   await expect(page.locator('#btn-columns')).toBeDisabled();
-  await page.locator('button[data-view=table]').click();
+  await openView(page, 'table');
 });
 
 test('the firm toggle shows ~ for approximate and a pin for firm', async ({ page, request }) => {

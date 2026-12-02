@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The planner server speaks plain HTTP on the LAN / through WireGuard, and
-     its address is entered at runtime, so cleartext has to be permitted in
-     the base config (a domain-config needs the host at build time). The app
-     itself only ever connects to that one host; see README "Network policy". -->
+<!-- Behind the Burrow portal the planner is reached over HTTPS, with a
+     certificate from a public authority (the system trust anchors below;
+     user-installed ones are not trusted). A Planner 1.x server speaks plain
+     HTTP on the LAN / through WireGuard, and the address is entered at
+     runtime, so cleartext stays permitted in the base config (a
+     domain-config needs the host at build time). The app itself only ever
+     connects to that one host; see README "Network policy". -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

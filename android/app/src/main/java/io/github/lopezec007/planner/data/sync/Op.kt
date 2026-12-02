@@ -1,7 +1,12 @@
 // The offline queue's entries. Each op is one server request, recorded with
-// the ids as they were known when the user acted; ids of items or users
-// created offline are negative and are rewritten ([remapItem], [remapUser])
-// when the server answers the create that precedes them in the queue.
+// the ids as they were known when the user acted; ids of items created
+// offline are negative and are rewritten ([remapItem]) when the server
+// answers the create that precedes them in the queue.
+//
+// Users are managed in Burrow since 1.2: the app only queues a change of a
+// user's chip label (PatchUser with "short"). CreateUser, DeleteUser and a
+// PatchUser with a name or colour are still read, because a queue written by
+// 1.1 may hold them; the sync engine discards them (SyncEngine.execute).
 package io.github.lopezec007.planner.data.sync
 
 import kotlinx.serialization.SerialName
@@ -47,12 +52,15 @@ sealed class Op {
     @Serializable @SerialName("patch_settings")
     data class PatchSettings(val values: Map<String, String>) : Op()
 
+    /** Only in a queue written by 1.1; never sent. */
     @Serializable @SerialName("create_user")
     data class CreateUser(val localId: Long, val body: JsonObject) : Op()
 
+    /** A user's chip label ("short"). From 1.1 the body may also hold a name or colour, which are not sent. */
     @Serializable @SerialName("patch_user")
     data class PatchUser(val id: Long, val body: JsonObject) : Op()
 
+    /** Only in a queue written by 1.1; never sent. */
     @Serializable @SerialName("delete_user")
     data class DeleteUser(val id: Long) : Op()
 
@@ -109,12 +117,15 @@ sealed class Op {
         else -> this
     }
 
-    /** This op with every reference to user [old] replaced by [new]. */
-    fun remapUser(old: Long, new: Long): Op = when (this) {
-        is CreateItem -> copy(body = body.remapKeys(USER_KEYS, old, new))
-        is PatchItem -> copy(body = body.remapKeys(USER_KEYS, old, new))
-        is PatchUser -> copy(id = id.swap(old, new))
-        is DeleteUser -> copy(id = id.swap(old, new))
+    /**
+     * This op without its references to user [id] as owner or assignee: for
+     * a user that 1.1 created offline and that will now never exist on the
+     * server. The item is created, or edited, without that owner or
+     * assignee instead of being refused whole.
+     */
+    fun withoutUser(id: Long): Op = when (this) {
+        is CreateItem -> body.withoutKeys(USER_KEYS, id).let { if (it === body) this else copy(body = it) }
+        is PatchItem -> body.withoutKeys(USER_KEYS, id).let { if (it === body) this else copy(body = it) }
         else -> this
     }
 
@@ -142,6 +153,11 @@ sealed class Op {
 private fun Long.swap(old: Long, new: Long) = if (this == old) new else this
 
 private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+
+private fun JsonObject.withoutKeys(keys: Set<String>, value: Long): JsonObject {
+    val drop = keys.filter { k -> (this[k] as? JsonPrimitive)?.takeIf { it !== JsonNull }?.longOrNull == value }
+    return if (drop.isEmpty()) this else JsonObject(filterKeys { it !in drop })
+}
 
 private fun JsonObject.remapKeys(keys: Set<String>, old: Long, new: Long): JsonObject {
     var changed = false

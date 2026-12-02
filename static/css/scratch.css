@@ -1,9 +1,13 @@
-/* Scratch pad (js/scratch.js): a panel at the left of the items, sticky
+/* Scratch pad (js/scratch.js): a panel at the left of the page, sticky
    under the title bar and as tall as the window, with the Shared pane above
-   the account's own. Its right edge and the rule between the panes are
-   drag handles. */
-#shell { display: flex; align-items: flex-start; flex: 1 1 auto; }
+   the user's own. Its right edge and the rule between the panes are drag
+   handles. */
+#shell { display: flex; align-items: flex-start; flex: 1 1 auto; min-width: 0; }
 #shell > main { flex: 1 1 auto; min-width: 0; }
+/* The strip under the title bar (base.css .topbar::after) covers the gap
+   above the page's content, not the top of the panel: it starts beside it
+   (--scratch-w is the open panel's width, set by scratch.js). */
+.topbar::after { left: var(--scratch-w, 0px); }
 
 #scratch {
   position: sticky;

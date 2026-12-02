@@ -424,7 +424,7 @@ export function renderSearch(slot, ctx) {
     'aria-controls': 'search-panel', dataset: { searchKey: 'filters' }, 'aria-label': 'Filters',
     title: nActive ? `Filters: ${nActive} in effect. Type, status, owner, assignee, blocked and end date.` : 'Filters: type, status, owner, assignee, blocked and end date',
     onClick: () => setPanel(!panelOpen),
-  }, icon('filter'), nActive ? el('span', { class: 'search-badge' }, String(nActive)) : null);
+  }, icon('filter'), nActive ? el('span', { class: 'badge search-badge' }, String(nActive)) : null);
 
   const clearBtn = el('button', {
     type: 'button', id: 'btn-search-clear', disabled: !isActive(), title: 'Clear the search and every filter (show everything)', 'aria-label': 'Clear',
