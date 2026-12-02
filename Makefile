@@ -2,7 +2,7 @@
 
 # Git description baked into the binary as the build id (see `planner -version`);
 # the semantic version itself lives in main.go.
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+VERSION ?= $(shell git describe --tags --match 'v*' --always --dirty 2>/dev/null || echo dev)
 LDFLAGS  = -X main.build=$(VERSION)
 
 # A scratch database for `make run` / `make demo` (its name must end in _dev).
