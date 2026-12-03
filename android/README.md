@@ -42,21 +42,24 @@ specific to a client; the only things that live on the phone are its own
 view preferences and the offline queue.
 
 Since Planner 2.0 the server is behind the Burrow portal, and since 1.2 this
-app speaks to it there:
+app speaks to it there. Since 1.3 the Burrow app on the phone can say where
+that is and who is asking (next section); typing it in is still there:
 
 - **Address.** The server address has a path: `https://burrow.example.com/planner`
   (with the port when the portal is not on 443). Every request is that base
   plus `api/...`.
-- **API token.** There is no browser session on a phone. The portal lets a
-  request through when it carries `Authorization: Bearer <token>`, the token
-  being one an admin made on Burrow's **API tokens** page for the app
-  `planner`. The app adds that header to every request it makes
-  (`BearerAuth` in `PlannerApi.kt`); with no token entered it adds none,
-  which is what a Planner 1.x server on the LAN expects. The token is kept in
-  the app's DataStore (not backed up: `allowBackup` is off), is never
-  logged, and Settings only says whether there is one. A token is for the
-  app, not for a person: the phone goes on choosing its account from
-  `/api/users`, as before.
+- **Token.** There is no browser session on a phone. The portal lets a
+  request through when it carries `Authorization: Bearer <token>`. The app
+  adds that header to every request it makes (`BearerAuth` in
+  `PlannerApi.kt`); with no token it adds none, which is what a Planner 1.x
+  server on the LAN expects. The token is kept in the app's DataStore (not
+  backed up: `allowBackup` is off), is never logged, and Settings only says
+  whether there is one. Which token it is depends on how the app was set up:
+  - *Connect with Burrow*: the one the Burrow app gives, which is the phone
+    user's own. The portal takes the requests as that user's session.
+  - *By hand*: one an admin made on Burrow's **API tokens** page for the app
+    `planner`. Such a token is for the app, not for a person: the phone
+    goes on choosing its account from `/api/users`.
 - **Users are Burrow's.** `GET /api/users` lists them (with an `is_virtual`
   flag the app ignores). Adding, renaming, recolouring and deleting users is
   done on Burrow's Users page; the server answers 405 to the old requests,
@@ -64,12 +67,59 @@ app speaks to it there:
   Planner's own, the chip label (`short`), can still be changed from the
   phone (`PATCH /api/users/{id}` with `short` only).
 
+### Connecting through the Burrow app
+
+The Burrow app (`burrow/android`; no Google services either) holds the
+phone's sign-in to the portal and gives each app it has been told to let in
+a token of its own. Planner asks it through
+`io.github.lopezec007.burrow.client.BurrowAuth`, which is **a copy** of
+`burrow/android/client/src/main/java/io/github/lopezec007/burrow/client/BurrowAuth.kt`
+(one file, same package, nothing but the platform; take it over again when
+Burrow's contract changes), and the manifest's `<queries>` names Burrow's two
+packages so the app can see it. Everything Planner does with it is in
+`burrow/BurrowLink.kt`:
+
+- **Setup, "Connect with Burrow".** Burrow is asked for the session
+  (`session()`, off the main thread). When nobody is signed in there, or
+  Planner has not been let in yet, Burrow's own screen is opened for it
+  (started for a result: that is how Burrow knows which app asks); after
+  the user's Allow the answer has the planner's address behind the portal,
+  the token and the user, and those are stored as the server address, the
+  token and the account, with a mark that they are Burrow's (`via_burrow`).
+  Without the Burrow app the screen says so; by hand is one tap further.
+- **The account is Burrow's user.** The portal presents these requests as
+  that user's session, and the server lets a session at its own user's
+  preferences and scratch pad only (403 for anyone else's). So there is no
+  choosing another account in this mode: Settings shows who it is and says
+  that being someone else means signing in as them in Burrow.
+- **Staying connected.** The app asks Burrow again when it starts, when it
+  comes to the front, and when Burrow says its account changed (a content
+  observer); another token, user or address is taken over at once, another
+  address also dropping the local copy as in Setup. When the server answers
+  401, Burrow is told once (`invalidate(token)`) and the request is tried
+  once more with what it gives (`RenewOn401`, OkHttp's authenticator, so it
+  holds for every request, also those of a background sync: asking Burrow
+  starts its process when it is not running).
+- **When Burrow gives no token.** Signed out there (or by the portal:
+  Account, Phones, in the browser), or Planner's access taken back in
+  Burrow: the token held is dropped and no longer sent, the sync status
+  says "Burrow has signed this phone out: open Burrow and sign in" (or
+  "Burrow no longer lets Planner in: connect with Burrow again"), and
+  Settings has the button for it. The address, the account, the local copy
+  and the queue stay; once Burrow gives a token again the next sync goes
+  through, with nothing set up anew. When Burrow merely cannot reach the
+  portal, nothing changes and what is stored goes on being used.
+
+`BurrowLinkTest` covers this with a stand-in for the Burrow app
+(`BurrowGate`) and a MockWebServer for the planner.
+
 ### Network policy
 
-The app talks to exactly one host, the server address entered at setup, and
-to nothing else. There is no analytics, crash reporting, push, update check
+The app talks to exactly one host, the server address entered at setup or
+given by the Burrow app, and to nothing else (asking the Burrow app is a
+call on the phone, not on the network). There is no analytics, crash reporting, push, update check
 or image fetching from the description's Markdown. Every request goes through
-`PlannerApi`, which is built on the base URL and the API token. Behind
+`PlannerApi`, which is built on the base URL and the token. Behind
 Burrow that is HTTPS with a certificate from a public authority (the system's
 trust anchors only; user-installed certificates are not trusted, so the
 portal's self-signed certificate will not do: give it a Let's Encrypt one).
@@ -85,7 +135,9 @@ a short timeout. If the server is not reachable (no network, or the tunnel is
 down) nothing else is sent and the queue waits. WorkManager retries when
 connectivity changes. The same holds when the server can be reached but will
 not let the app in: a 401 (the token is wrong, missing or was deleted) shows
-as "the server refused the API token" in Setup and in the sync status, and a
+as "the server refused the API token" in Setup and in the sync status (set
+up through Burrow, the token is first renewed there, and what shows is what
+Burrow said: see above), and a
 502 to 504 from the portal means the planner behind it is down. Neither is
 the fault of a queued change, so nothing is sent further, nothing is dropped
 and nothing counts as a failed try; the queue goes once it is put right.
@@ -147,12 +199,15 @@ network never blocks a screen.
 
 ### Screens
 
-- **Setup**: server address (`https://host/planner` behind Burrow; for a 1.x
+- **Setup**: "Connect with Burrow" first (the Burrow app gives the address,
+  the token and the account), and under "Set the server up by hand
+  instead": server address (`https://host/planner` behind Burrow; for a 1.x
   server host:port, http:// assumed), the API token (blank for a server that
   asks for none) and the account (one of the server's users; prefs such as
-  "me" default from it). All are changeable from Settings. A changed
-  address drops the local copy and the queue (it is another server); a
-  changed token alone does not.
+  "me" default from it). Settings leads back here to change any of it or to
+  switch from one way to the other. A changed address drops the local copy
+  and the queue (it is another server); a changed token alone does not, nor
+  does moving between by hand and Burrow at the same address.
 - **List**: the Active / Backlog / Ideas templates, search, and the filter
   sheet, with the same semantics as `static/js/search.js` (an item matches
   on its own fields; a parent shows when it or a task matches; Active hides
@@ -220,7 +275,10 @@ network never blocks a screen.
   says whether the text is being edited, saved on the phone and waiting for
   the server, or when the server last took it. Refresh pushes the queue and
   fetches both pads. See "Offline tolerance" for the saving rules.
-- **Settings**: server and account, sync status and errors, notification
+- **Settings**: server (how the app is connected: "Through Burrow, as
+  Alex" with the address, or "Set up by hand" with whether there is a
+  token; Change… opens Setup) and account (a picker when set up by hand,
+  Burrow's user otherwise), sync status and errors, notification
   time and look-ahead window, the users (listed; tap one to change its chip
   label, everything else about users is done in Burrow), planner
   settings shared with the web UI (week start, default status for new
@@ -261,16 +319,19 @@ days"). It needs no network, so it works offline. Tapping opens the item
 
 ### Layout of the code
 
+    app/src/main/java/io/github/lopezec007/burrow/client/
+      BurrowAuth.kt            copy of burrow/android/client's file: how an app asks the Burrow app
     app/src/main/java/io/github/lopezec007/planner/
       PlannerApp.kt            Application: builds the dependency graph (Graph)
       MainActivity.kt          single activity, Compose content, notification intents
       data/model/              Item, User, Attachment, AppSettings, Effort, enums, dates, filters, sort
       data/api/                PlannerApi (OkHttp + kotlinx.serialization), wire DTOs
+      burrow/                  BurrowLink: the tie to the Burrow app (session, renewal on 401, sign-out)
       data/db/                 Room database, entities, DAOs
       data/sync/               PendingOp, SyncEngine, SyncWorker, ConnectivityProbe
       data/repo/               PlannerRepository: Flows for the UI, mutations that
                                write Room and enqueue ops
-      prefs/                   DataStore: server URL, API token, account, view prefs (incl. the sort), notify time
+      prefs/                   DataStore: server URL, token, whether Burrow gave them, account, view prefs (incl. the sort), notify time
                                and window, scratch pad wrap
       ui/theme/                Material 3 theme (dynamic colour off; follows system
                                light/dark)

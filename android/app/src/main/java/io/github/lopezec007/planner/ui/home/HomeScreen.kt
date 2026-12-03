@@ -302,7 +302,7 @@ private fun SyncBanner(phase: SyncPhase, pending: Int, lastError: String?, lastS
             text,
             style = MaterialTheme.typography.bodySmall,
             color = if (lastError != null && phase != SyncPhase.OFFLINE) MaterialTheme.colorScheme.onErrorContainer else palette.subtle,
-            maxLines = 1,
+            maxLines = 2, // what to do about it is at the end of the sentence
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )

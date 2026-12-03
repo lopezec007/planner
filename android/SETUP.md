@@ -101,10 +101,28 @@ not the repository root.
   F-Droid), pointed at this repository's GitHub releases.
 - WireGuard: https://www.wireguard.com/install/
 
-### Pointing the app at the server (1.2 and Planner 2.0)
+### Pointing the app at the server (Planner 2.0)
 
-Planner 2.0 is behind the Burrow portal, so the app needs the portal's
-address with the planner's path, and an API token:
+Planner 2.0 is behind the Burrow portal. There are two ways to tell the app
+where that is and who is asking.
+
+**With the Burrow app (1.3, Burrow 0.6.0 or later): nothing to type.**
+
+1. Install the Burrow app and sign in there: the portal's address, your
+   user, your password.
+2. In Planner (first start, or Settings → Server → Change…): **Connect with
+   Burrow**, and in the Burrow screen that opens, **Allow**.
+
+The account in Planner is then whoever is signed in to Burrow, and follows
+it. Should the sync status say "Burrow has signed this phone out" (the phone
+was removed on Burrow's Account page, the password changed, or it went
+unused for long), open Burrow and sign in again: Planner carries on by
+itself, with what was changed meanwhile. "Burrow no longer lets Planner in"
+means Planner was disconnected in the Burrow app: Settings → Server →
+Connect with Burrow.
+
+**By hand (1.2 and later): the portal's address with the planner's path,
+and an API token.** Under "Set the server up by hand instead" in Setup.
 
 1. In a browser, log in to Burrow as an admin, open **API tokens**, and make
    one for the app **planner** (name it after the phone). The token is shown
@@ -128,7 +146,8 @@ the old server before moving the server to 2.0. Users are no longer added,
 renamed, recoloured or deleted in the app: that is on Burrow's Users page.
 The chip label can still be changed (Settings → Users → tap one).
 
-A Planner 1.x server still works: its address as before, the token blank.
+A Planner 1.x server still works, by hand: its address as before, the token
+blank.
 
 ## Check
 

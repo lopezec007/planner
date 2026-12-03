@@ -85,6 +85,7 @@ import io.github.lopezec007.planner.data.model.Effort
 import io.github.lopezec007.planner.data.model.Item
 import io.github.lopezec007.planner.data.model.Status
 import io.github.lopezec007.planner.data.model.User
+import io.github.lopezec007.planner.burrow.BurrowStatus
 import io.github.lopezec007.planner.data.sync.SyncPhase
 import io.github.lopezec007.planner.data.sync.SyncState
 import io.github.lopezec007.planner.prefs.AppPrefs
@@ -293,6 +294,11 @@ private fun PaletteDialog(title: String, current: String, allowNone: Boolean, on
 private fun ServerSection(p: AppPrefs, sync: SyncState, users: List<User>, vm: PlannerViewModel, nav: Nav) {
     var pickAccount by remember { mutableStateOf(false) }
     val me = p.accountId?.let { id -> users.firstOrNull { it.id == id } }
+    val burrow by vm.burrowStatus.collectAsStateWithLifecycle()
+    // Burrow's own screen, for signing in again or being let in again. It
+    // is started for a result (how Burrow knows who asks); whatever comes
+    // back, Burrow is asked anew.
+    val burrowScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.refreshBurrow() }
 
     SectionTitle("Server")
     Row(
@@ -300,20 +306,49 @@ private fun ServerSection(p: AppPrefs, sync: SyncState, users: List<User>, vm: P
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(p.serverUrl.ifBlank { "not set" }, style = MaterialTheme.typography.bodyLarge)
+            if (p.viaBurrow) {
+                Text(
+                    "Through Burrow" + (me?.name ?: p.burrowUser).let { if (it.isNotBlank()) ", as $it" else "" },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(p.serverUrl, style = MaterialTheme.typography.bodySmall, color = LocalPalette.current.subtle)
+            } else {
+                Text(p.serverUrl.ifBlank { "not set" }, style = MaterialTheme.typography.bodyLarge)
+            }
             Text(
                 sync.serverVersion?.let { "Planner $it" } ?: "version unknown (not reached yet)",
                 style = MaterialTheme.typography.bodySmall,
                 color = LocalPalette.current.subtle,
             )
-            // Whether there is a token, never the token itself.
-            Text(
-                if (p.apiToken.isBlank()) "No API token" else "API token set",
-                style = MaterialTheme.typography.bodySmall,
-                color = LocalPalette.current.subtle,
-            )
+            if (!p.viaBurrow) {
+                // Whether there is a token, never the token itself.
+                Text(
+                    if (p.apiToken.isBlank()) "Set up by hand · no API token" else "Set up by hand · API token set",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalPalette.current.subtle,
+                )
+            }
         }
         OutlinedButton(onClick = { nav.push(Screen.Setup) }) { Text("Change…") }
+    }
+    if (p.viaBurrow && burrow != BurrowStatus.OK) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Text(
+                when (burrow) {
+                    BurrowStatus.SIGNED_OUT -> "Burrow has signed this phone out. Sign in there again and Planner carries on; what you change meanwhile waits."
+                    BurrowStatus.NOT_CONNECTED -> "Burrow no longer lets Planner in. Connect again to carry on; what you change meanwhile waits."
+                    else -> "The Burrow app is not on this phone any more. Install it and sign in, or set the server up by hand (Change…)."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            vm.burrowConnectIntent()?.let { intent ->
+                Spacer(Modifier.height(6.dp))
+                Button(onClick = { burrowScreen.launch(intent) }) {
+                    Text(if (burrow == BurrowStatus.SIGNED_OUT) "Open Burrow and sign in" else "Connect with Burrow")
+                }
+            }
+        }
     }
 
     SectionTitle("Account")
@@ -327,14 +362,23 @@ private fun ServerSection(p: AppPrefs, sync: SyncState, users: List<User>, vm: P
                 Spacer(Modifier.width(8.dp))
                 Text(me.name, style = MaterialTheme.typography.bodyLarge)
             } else {
-                Text("No account", style = MaterialTheme.typography.bodyLarge)
+                Text(if (p.viaBurrow && p.burrowUser.isNotBlank()) p.burrowUser else "No account", style = MaterialTheme.typography.bodyLarge)
             }
         }
-        OutlinedButton(onClick = { pickAccount = true }) { Text("Change") }
+        // Through Burrow there is nothing to pick: the server takes every
+        // request as the user signed in there.
+        if (!p.viaBurrow) OutlinedButton(onClick = { pickAccount = true }) { Text("Change") }
     }
-    Hint("The account is what due-date notifications and the default owner use.")
+    Hint(
+        if (p.viaBurrow) {
+            "The account is the one signed in to Burrow: to be someone else here, sign in as them there. " +
+                "It is what due-date notifications and the default owner use."
+        } else {
+            "The account is what due-date notifications and the default owner use."
+        },
+    )
 
-    if (pickAccount) {
+    if (pickAccount && !p.viaBurrow) {
         AccountDialog(
             users = users,
             selected = p.accountId,

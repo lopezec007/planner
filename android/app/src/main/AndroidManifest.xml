@@ -12,6 +12,11 @@
          of ours. Declaring it would make that intent require a grant. -->
 
     <queries>
+        <!-- The Burrow app (its release build, or its debug build), which
+             says who is signed in and gives the token for the server: the
+             app has to be able to see it to ask (burrow/BurrowLink.kt). -->
+        <package android:name="io.github.lopezec007.burrow" />
+        <package android:name="io.github.lopezec007.burrow.debug" />
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>

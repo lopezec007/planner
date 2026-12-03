@@ -1,6 +1,7 @@
 // The server's JSON API over OkHttp. Every network request of the app goes
 // through here, to the one base URL the user configured (README: "Network
-// policy"), carrying the API token when one is set (BearerAuth). Network
+// policy"), carrying the token when there is one (BearerAuth): the API token
+// typed in Setup, or the one the Burrow app gives (Credentials). Network
 // failures surface as IOException, HTTP errors as ApiException; callers
 // decide what is retryable.
 package io.github.lopezec007.planner.data.api
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Authenticator
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -28,6 +30,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.Route
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -57,35 +60,78 @@ class ApiException(val code: Int, message: String) : Exception(message) {
 }
 
 /**
+ * Where the token of a request comes from, and what is done when the server
+ * refuses it. A token typed in Setup is a [FixedToken]; the one the Burrow
+ * app gives can be replaced while the app runs (burrow/BurrowLink.kt).
+ */
+interface Credentials {
+    /** The token to send now; "" for none. */
+    fun token(): String
+
+    /**
+     * The server answered 401 to a request that carried [refused] ("" when
+     * it carried none). Returns another token to try that request with,
+     * once, or null when there is none to be had. Called on the thread the
+     * request is made on, never the main one; it may block.
+     */
+    fun renew(refused: String): String? = null
+
+    /** What a 401 that could not be put right is called (ApiException's message). */
+    fun refusedMessage(): String = if (token().isEmpty()) ApiException.TOKEN_MISSING else ApiException.TOKEN_REFUSED
+}
+
+/** The token typed in Setup: it is what it is until Setup changes it. */
+class FixedToken(token: String) : Credentials {
+    private val token = PlannerApi.cleanToken(token).orEmpty()
+    override fun token() = token
+}
+
+/**
  * Adds "Authorization: Bearer <token>" to every request. With no token
  * nothing is added, which is what a 1.x server on the LAN expects. (When a
  * redirect leads to another host or scheme, OkHttp drops the header itself.)
  */
-class BearerAuth(token: String) : Interceptor {
-    private val header: String? = PlannerApi.cleanToken(token)?.takeIf { it.isNotEmpty() }?.let { "Bearer $it" }
+class BearerAuth(private val credentials: Credentials) : Interceptor {
+    constructor(token: String) : this(FixedToken(token))
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val h = header ?: return chain.proceed(chain.request())
-        return chain.proceed(chain.request().newBuilder().header("Authorization", h).build())
+        val token = credentials.token()
+        if (token.isEmpty()) return chain.proceed(chain.request())
+        return chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer $token").build())
     }
 }
 
-class PlannerApi(val baseUrl: HttpUrl, token: String = "", client: OkHttpClient? = null) {
+/**
+ * What OkHttp asks when the server answers 401: the request once more with
+ * the token [Credentials.renew] gives, or nothing (and the 401 stands) when
+ * it gives none, the same one, or this already is that second try.
+ */
+class RenewOn401(private val credentials: Credentials) : Authenticator {
+    override fun authenticate(route: Route?, response: Response): Request? {
+        if (response.priorResponse != null) return null
+        val sent = response.request.header("Authorization")?.removePrefix("Bearer ").orEmpty()
+        val next = credentials.renew(sent)
+        if (next.isNullOrEmpty() || next == sent) return null
+        return response.request.newBuilder().header("Authorization", "Bearer $next").build()
+    }
+}
+
+class PlannerApi(val baseUrl: HttpUrl, private val credentials: Credentials, client: OkHttpClient? = null) {
+    constructor(baseUrl: HttpUrl, token: String = "", client: OkHttpClient? = null) : this(baseUrl, FixedToken(token), client)
+
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    /** Whether requests carry an API token (decides how a 401 is worded). */
-    private val hasToken = !cleanToken(token).isNullOrEmpty()
-
     // Every request of this class goes through this one client (the probe's
-    // is derived from it), so the token is on all of them.
+    // is derived from it), so the token is on all of them, and a refused one
+    // is renewed for all of them.
     private val client: OkHttpClient = (
         client ?: OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
             .build()
-        ).newBuilder().addInterceptor(BearerAuth(token)).build()
+        ).newBuilder().addInterceptor(BearerAuth(credentials)).authenticator(RenewOn401(credentials)).build()
 
     /** A client with short timeouts for the reachability probe. */
     private val probeClient: OkHttpClient by lazy {
@@ -154,7 +200,7 @@ class PlannerApi(val baseUrl: HttpUrl, token: String = "", client: OkHttpClient?
             res.close()
             val msg = if (res.code == 401) {
                 // The portal's own words ("not logged in") are about browsers.
-                if (hasToken) ApiException.TOKEN_REFUSED else ApiException.TOKEN_MISSING
+                credentials.refusedMessage()
             } else try {
                 json.decodeFromString<ErrorDto>(body).error.ifBlank { "HTTP ${res.code}" }
             } catch (_: Exception) {

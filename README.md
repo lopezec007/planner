@@ -397,6 +397,10 @@ server's. A project's status decides under which filter its tasks appear.
 > can no longer be added, renamed, recoloured or deleted (405) and
 > `GET /api/users` has `is_virtual`. See [API](#api).
 >
+> **App 1.3:** with the Burrow app on the phone (portal 0.6.0 or later)
+> nothing is typed: "Connect with Burrow" in the app's Setup, and the phone
+> is its user's session. The address and API token by hand still work.
+>
 > **2.1:** nothing the app decodes has changed. New and optional for it: the
 > `history` preference, the bookmark routes and the `bookmarks` event kind.
 > The web pages now leave done and cancelled items closed longer ago than
@@ -461,7 +465,9 @@ runs the installer from it. The configuration and the data are left alone.
 A new version that changes the schema dumps it first (see
 [Backup and restore](#backup-and-restore)).
 
-**The Android app** (1.2 or later) takes the address
+**The Android app** (1.3 or later) connects through the Burrow app on the
+phone: sign in there, then "Connect with Burrow" in Planner's Setup. Without
+the Burrow app (or with app 1.2) it takes the address
 `https://<the portal>/planner` and an API token: an admin makes one on the
 portal's API tokens page, for the app `planner` (or, on the server:
 `sudo -u burrow burrow token add -app planner -name phone`).
@@ -537,7 +543,8 @@ says so, and running the installer again carries on from there.
 - Users are added, renamed, recoloured and deleted on the portal's Users
   page; Planner's Settings keeps their chip label and assignment key.
 - On each phone: update the app to 1.2 or later, then enter the new address
-  (`https://<the portal>/planner`) and an API token (above) in its Setup.
+  (`https://<the portal>/planner`) and an API token (above) in its Setup; or,
+  with app 1.3 and the Burrow app, "Connect with Burrow" there.
 - Once all is well, the SQLite file can go; the installer's output has the
   command. Until then it is the way back.
 
@@ -771,8 +778,10 @@ or `_e2e`; devtool refuses others):
 
 All JSON; errors are `{"error": "message"}`. Every route but
 `GET /api/version` needs an identity, which the portal supplies: a logged-in
-browser's session (a user), or an API token issued in the portal for Planner
-(no user: that is how the Android app gets in, on the whole API). Without
+browser's session (a user; a phone signed in with the Burrow app counts as
+one, which is how the Android app gets in since 1.3), or an API token issued
+in the portal for Planner (no user: the Android app set up by hand, on the
+whole API). Without
 one the answer is 401 `{"error": "not logged in"}`. Under the portal the paths
 below are under `/planner/`.
 

@@ -3,11 +3,14 @@
 // setters. Screens call the repository directly for data changes.
 package io.github.lopezec007.planner.ui
 
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.lopezec007.planner.Graph
+import io.github.lopezec007.burrow.client.BurrowSession
 import io.github.lopezec007.planner.attach.Outbox
+import io.github.lopezec007.planner.burrow.BurrowStatus
 import io.github.lopezec007.planner.data.model.ColorMode
 import io.github.lopezec007.planner.data.model.Criteria
 import io.github.lopezec007.planner.data.model.Group
@@ -15,18 +18,21 @@ import io.github.lopezec007.planner.data.model.SortLookup
 import io.github.lopezec007.planner.data.model.SortSpec
 import io.github.lopezec007.planner.data.repo.PlannerRepository
 import io.github.lopezec007.planner.data.repo.Snapshot
+import io.github.lopezec007.planner.data.sync.SyncPhase
 import io.github.lopezec007.planner.data.sync.SyncState
 import io.github.lopezec007.planner.prefs.AppPrefs
 import io.github.lopezec007.planner.prefs.DotSize
 import io.github.lopezec007.planner.prefs.Prefs
 import io.github.lopezec007.planner.prefs.View
 import io.github.lopezec007.planner.ui.scratch.ScratchEditor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * What the List and Timeline show: the groups after search, filters and
@@ -107,7 +113,8 @@ class PlannerViewModel(val graph: Graph) : ViewModel() {
     fun flushScratch() = viewModelScope.launch { for (e in scratchEditors.values) e.flush() }
 
     /**
-     * Points the app at a server (with its API token, and the account). A
+     * Points the app at a server typed in Setup (with its API token, and the
+     * account); the app is then no longer connected through Burrow. A
      * changed address drops the local copy and the queue; a changed token
      * alone does not: it is the same server, and what is queued still goes.
      */
@@ -115,6 +122,43 @@ class PlannerViewModel(val graph: Graph) : ViewModel() {
         val before = prefsStore.current().serverUrl
         if (before.isNotBlank() && before != url) graph.syncEngine.reset()
         prefsStore.setServer(url, token, accountId)
+    }
+
+    // ---- Burrow
+
+    /** What the Burrow app last said when it gave no token (signed out, not let in, gone). */
+    val burrowStatus: StateFlow<BurrowStatus> get() = graph.burrow.status
+
+    /** Burrow's screen that lets this app in; null when the Burrow app is not installed. */
+    fun burrowConnectIntent(): Intent? = graph.burrowApp.connectIntent()
+
+    /**
+     * Asks the Burrow app who is signed in and sets the app up with what it
+     * gives: the address, the token and the account. Returns Burrow's
+     * answer; anything but Ok has changed nothing (when the app was set up
+     * by hand before, it still is).
+     */
+    suspend fun connectBurrow(): BurrowSession {
+        val s = withContext(Dispatchers.IO) { graph.burrowApp.session() }
+        if (s is BurrowSession.Ok) graph.burrow.take(s)
+        return s
+    }
+
+    /**
+     * Asks the Burrow app again (the app came to the front, or the user was
+     * just there). Another token starts a sync by itself (Graph); when
+     * Burrow says nothing new and the last sync did not get through, it is
+     * tried again now that the app is in front (in the background the
+     * system may have kept it off the network).
+     */
+    fun refreshBurrow() = viewModelScope.launch {
+        val before = prefsStore.current()
+        if (!before.viaBurrow) return@launch
+        graph.burrow.refresh()
+        val after = prefsStore.current()
+        val same = after.serverUrl == before.serverUrl && after.apiToken == before.apiToken
+        val stuck = sync.value.let { it.lastError != null || it.phase == SyncPhase.OFFLINE }
+        if (same && stuck) repo.requestSync()
     }
 
     fun requestSync() = repo.requestSync()

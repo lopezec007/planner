@@ -1,5 +1,5 @@
-// The phone's own settings, in DataStore: the server, the account and the
-// view preferences. (The web UI keeps view preferences on the server per
+// The phone's own settings, in DataStore: the server (typed in Setup, or
+// given by the Burrow app), the account and the view preferences. (The web UI keeps view preferences on the server per
 // account; on the phone they stay local since a phone wants its own.)
 package io.github.lopezec007.planner.prefs
 
@@ -33,6 +33,10 @@ data class AppPrefs(
     val serverUrl: String = "",
     val apiToken: String = "",             // sent as "Authorization: Bearer"; "" for a server that asks for none
     val accountId: Long? = null,
+    // Set up with "Connect with Burrow": the address, the token and the
+    // account above are what the Burrow app gave, and follow it (BurrowLink).
+    val viaBurrow: Boolean = false,
+    val burrowUser: String = "",           // the Burrow user's name, for showing before the first sync has listed the users
     val view: View = View.LIST,
     val flat: Boolean = false,
     val criteria: Criteria = Criteria.fromJson(null),
@@ -64,6 +68,8 @@ class Prefs(private val context: Context) {
         val serverUrl = stringPreferencesKey("server_url")
         val apiToken = stringPreferencesKey("api_token")
         val accountId = longPreferencesKey("account_id")
+        val viaBurrow = booleanPreferencesKey("via_burrow")
+        val burrowUser = stringPreferencesKey("burrow_user")
         val view = stringPreferencesKey("view")
         val flat = booleanPreferencesKey("flat")
         val filters = stringPreferencesKey("filters")
@@ -99,6 +105,8 @@ class Prefs(private val context: Context) {
         serverUrl = p[K.serverUrl] ?: "",
         apiToken = p[K.apiToken] ?: "",
         accountId = p[K.accountId],
+        viaBurrow = p[K.viaBurrow] ?: false,
+        burrowUser = p[K.burrowUser] ?: "",
         view = View.entries.firstOrNull { it.name == p[K.view] } ?: View.LIST,
         flat = p[K.flat] ?: false,
         // Filters stored by a version without the Validating status: where they
@@ -119,12 +127,28 @@ class Prefs(private val context: Context) {
         setupDone = p[K.setupDone] ?: false,
     )
 
+    /** The server as typed in Setup. Whatever the Burrow app had given is no longer what counts. */
     suspend fun setServer(url: String, token: String, accountId: Long?) = context.dataStore.edit {
         it[K.serverUrl] = url
         if (token.isEmpty()) it.remove(K.apiToken) else it[K.apiToken] = token
         if (accountId == null) it.remove(K.accountId) else it[K.accountId] = accountId
+        it.remove(K.viaBurrow)
+        it.remove(K.burrowUser)
         it[K.setupDone] = url.isNotBlank()
     }
+
+    /** The server, the token and the user as the Burrow app gave them: the account is that user. */
+    suspend fun setBurrow(url: String, token: String, userId: Long, userName: String) = context.dataStore.edit {
+        it[K.serverUrl] = url
+        it[K.apiToken] = token
+        it[K.accountId] = userId
+        it[K.viaBurrow] = true
+        it[K.burrowUser] = userName
+        it[K.setupDone] = url.isNotBlank()
+    }
+
+    /** Burrow gives no token any more: the one it gave is not kept. */
+    suspend fun forgetToken() = context.dataStore.edit { it.remove(K.apiToken) }
 
     suspend fun setAccount(accountId: Long?) = context.dataStore.edit {
         if (accountId == null) it.remove(K.accountId) else it[K.accountId] = accountId

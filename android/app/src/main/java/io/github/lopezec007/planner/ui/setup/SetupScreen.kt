@@ -1,10 +1,23 @@
-// First-run screen (also reached from Settings > Server > Change…): the
-// server address, the API token the server asks for (behind the Burrow
-// portal; a 1.x server on the LAN asks for none), a reachability probe
-// against it, and the account to use on this phone. The address is the only
-// host the app ever talks to (README "Network policy").
+// First-run screen (also reached from Settings > Server > Change…). Two ways
+// to say where the planner is and who is asking:
+//
+//   Connect with Burrow   the Burrow app on this phone gives the address,
+//                         the token and the account (whoever is signed in
+//                         there). Nothing is typed; the user is asked once,
+//                         in Burrow, whether to let Planner in.
+//   By hand               the server address, the API token it asks for
+//                         (behind the Burrow portal; a 1.x server on the LAN
+//                         asks for none), a reachability probe against it,
+//                         and the account to use on this phone.
+//
+// Either way the address is the only host the app ever talks to (README
+// "Network policy").
 package io.github.lopezec007.planner.ui.setup
 
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +59,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.lopezec007.burrow.client.BurrowSession
 import io.github.lopezec007.planner.data.api.ApiException
 import io.github.lopezec007.planner.data.api.PlannerApi
 import io.github.lopezec007.planner.data.api.UserDto
@@ -71,20 +86,70 @@ private sealed class Probe {
     data class Found(val version: String, val users: List<UserDto>) : Probe()
 }
 
+/** Where "Connect with Burrow" stands. */
+private sealed class Link {
+    object Idle : Link()
+    object Asking : Link()
+    /** The Burrow app is not on the phone. */
+    object NotInstalled : Link()
+    /** The user came back from Burrow without having let Planner in. */
+    object Declined : Link()
+    data class Failed(val message: String) : Link()
+}
+
 @Composable
 fun SetupScreen(vm: PlannerViewModel, onDone: () -> Unit) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val p = prefs ?: return
     val scope = rememberCoroutineScope()
 
-    var address by remember { mutableStateOf(PlannerApi.displayAddress(p.serverUrl, hasToken = p.apiToken.isNotEmpty())) }
-    var token by remember { mutableStateOf(p.apiToken) }
+    // The form starts from what was typed before; what Burrow gave is not
+    // something to type (its token is Burrow's to replace).
+    var address by remember { mutableStateOf(if (p.viaBurrow) "" else PlannerApi.displayAddress(p.serverUrl, hasToken = p.apiToken.isNotEmpty())) }
+    var token by remember { mutableStateOf(if (p.viaBurrow) "" else p.apiToken) }
     var showToken by remember { mutableStateOf(false) }
     var tokenError by remember { mutableStateOf<String?>(null) }
     var parseError by remember { mutableStateOf<String?>(null) }
     var url by remember { mutableStateOf<HttpUrl?>(null) }
     var probe by remember { mutableStateOf<Probe>(Probe.Idle) }
-    var accountId by remember { mutableStateOf(p.accountId) }
+    var accountId by remember { mutableStateOf(if (p.viaBurrow) null else p.accountId) }
+
+    var link by remember { mutableStateOf<Link>(Link.Idle) }
+    // By hand is folded away until asked for, unless that is how the app is set up now.
+    var byHand by remember { mutableStateOf(p.serverUrl.isNotBlank() && !p.viaBurrow) }
+
+    /**
+     * Asks Burrow. When it has nobody signed in, or has not been told to
+     * let Planner in, its own screen is opened for that with [open]; null
+     * once that has been done: coming back from it without a yes is the
+     * user's no.
+     */
+    fun askBurrow(open: ((Intent) -> Unit)?) {
+        link = Link.Asking
+        scope.launch {
+            link = when (val s = vm.connectBurrow()) {
+                is BurrowSession.Ok -> {
+                    onDone()
+                    Link.Idle
+                }
+                BurrowSession.NotInstalled -> Link.NotInstalled
+                BurrowSession.SignedOut, BurrowSession.NotConnected -> {
+                    val intent = if (open != null) vm.burrowConnectIntent() else null
+                    if (intent != null && open != null) {
+                        open(intent)
+                        Link.Asking
+                    } else {
+                        Link.Declined
+                    }
+                }
+                is BurrowSession.Error -> Link.Failed(s.message)
+            }
+        }
+    }
+    // Started for a result: that is how Burrow knows which app is asking.
+    val burrowScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) askBurrow(null) else link = Link.Declined
+    }
 
     fun connect() {
         val cleanToken = PlannerApi.cleanToken(token)
@@ -147,7 +212,59 @@ fun SetupScreen(vm: PlannerViewModel, onDone: () -> Unit) {
             Text("Planner", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Enter the address of your planner server, with its path when it is behind Burrow, " +
+                if (p.viaBurrow) {
+                    "Connected through Burrow" + (if (p.burrowUser.isNotBlank()) " as ${p.burrowUser}" else "") +
+                        ". Connecting again takes over whoever is signed in there now."
+                } else {
+                    "The Burrow app on this phone knows where your planner is and who you are. " +
+                        "Sign in there once, and there is nothing to type here."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = { askBurrow { burrowScreen.launch(it) } },
+                enabled = link != Link.Asking && probe !is Probe.Running,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (p.viaBurrow) "Connect with Burrow again" else "Connect with Burrow") }
+            when (val l = link) {
+                Link.Idle -> {}
+                Link.Asking -> {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.width(20.dp).height(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Asking Burrow…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                else -> {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        when (l) {
+                            Link.NotInstalled -> "The Burrow app is not on this phone. Install it and sign in there, or set the server up by hand below."
+                            Link.Declined -> "Burrow did not let Planner in. Connect again and choose Allow there, or set the server up by hand below."
+                            is Link.Failed -> "Burrow could not say just now: ${l.message}"
+                            else -> ""
+                        },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            HorizontalDivider()
+            if (!byHand) {
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = { byHand = true }) { Text("Set the server up by hand instead") }
+                return@Column
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("By hand", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "For a planner without the Burrow app: enter the server's address, with its path when it is behind Burrow, " +
                     "and the API token made for it there. Example: https://burrow.example.com/planner",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
