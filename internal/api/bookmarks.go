@@ -10,9 +10,9 @@ import (
 // A user's bookmarked views (store.Bookmark), theirs alone like the
 // preferences (ownOnly):
 //
-//	GET    /api/users/{id}/bookmarks          [{id, name, view, sort_order, created_at, updated_at}], in order
-//	POST   /api/users/{id}/bookmarks          {name, view}: added last (201)
-//	PATCH  /api/users/{id}/bookmarks/{bid}    {name?, view?}
+//	GET    /api/users/{id}/bookmarks          [{id, name, view, pinned, sort_order, created_at, updated_at}], in order
+//	POST   /api/users/{id}/bookmarks          {name, view}: added last, not pinned (201)
+//	PATCH  /api/users/{id}/bookmarks/{bid}    {name?, view?, pinned?}
 //	DELETE /api/users/{id}/bookmarks/{bid}    (204)
 //	PUT    /api/users/{id}/bookmarks/order    {ids: [...]}: every bookmark once; returns the list
 //
@@ -82,8 +82,9 @@ func (s *Server) updateBookmark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name *string                `json:"name"`
-		View Opt[map[string]string] `json:"view"`
+		Name   *string                `json:"name"`
+		View   Opt[map[string]string] `json:"view"`
+		Pinned *bool                  `json:"pinned"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, err)
@@ -100,7 +101,7 @@ func (s *Server) updateBookmark(w http.ResponseWriter, r *http.Request) {
 			view = map[string]string{}
 		}
 	}
-	b, err := s.St.UpdateBookmark(r.Context(), user, bid, in.Name, view)
+	b, err := s.St.UpdateBookmark(r.Context(), user, bid, in.Name, view, in.Pinned)
 	if err != nil {
 		writeErr(w, err)
 		return

@@ -22,6 +22,8 @@ import (
 // as the preference is, so a bookmark can always be applied as if the user
 // had set its values by hand. They are the user's own (like the
 // preferences), in an order of the user's choosing, and go with the user.
+// One the user has pinned shows in the title bar, beside the Bookmarks
+// button, as well as in the menu.
 
 // Bookmark is one of a user's bookmarks as the API sends it. View maps a
 // key of BookmarkKeys to its value.
@@ -29,6 +31,7 @@ type Bookmark struct {
 	ID        int64             `json:"id"`
 	Name      string            `json:"name"`
 	View      map[string]string `json:"view"`
+	Pinned    bool              `json:"pinned"`
 	SortOrder int64             `json:"sort_order"`
 	CreatedAt string            `json:"created_at"`
 	UpdatedAt string            `json:"updated_at"`
@@ -100,13 +103,13 @@ func checkBookmarkView(v map[string]string) error {
 	return nil
 }
 
-const bookmarkCols = `ID, Name, Snapshot, Sort_Order, Created_UTC, Updated_UTC`
+const bookmarkCols = `ID, Name, Snapshot, Is_Pinned, Sort_Order, Created_UTC, Updated_UTC`
 
 func scanBookmark(r scanner) (*Bookmark, error) {
 	var b Bookmark
 	var raw []byte
 	var created, updated time.Time
-	if err := r.Scan(&b.ID, &b.Name, &raw, &b.SortOrder, &created, &updated); err != nil {
+	if err := r.Scan(&b.ID, &b.Name, &raw, &b.Pinned, &b.SortOrder, &created, &updated); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(raw, &b.View); err != nil {
@@ -156,9 +159,9 @@ func bookmarks(ctx context.Context, q querier, userID int64) ([]Bookmark, error)
 	return out, rows.Err()
 }
 
-// CreateBookmark adds a bookmark at the end of the user's list. The name is
-// trimmed and must be new to the user (whatever the case); a user has at
-// most MaxBookmarks.
+// CreateBookmark adds a bookmark at the end of the user's list, not pinned.
+// The name is trimmed and must be new to the user (whatever the case); a
+// user has at most MaxBookmarks.
 //
 // It runs under the write lock: it counts the user's bookmarks and takes the
 // next position, and two at once would both see room for one more.
@@ -194,9 +197,10 @@ func (s *Store) CreateBookmark(ctx context.Context, userID int64, name string, v
 	return out, nil
 }
 
-// UpdateBookmark renames a bookmark (name not nil) and/or replaces its view
-// (view not nil); ErrNotFound when the user has no such bookmark.
-func (s *Store) UpdateBookmark(ctx context.Context, userID, id int64, name *string, view map[string]string) (*Bookmark, error) {
+// UpdateBookmark renames a bookmark (name not nil), replaces its view (view
+// not nil) and/or pins or unpins it (pinned not nil); ErrNotFound when the
+// user has no such bookmark.
+func (s *Store) UpdateBookmark(ctx context.Context, userID, id int64, name *string, view map[string]string, pinned *bool) (*Bookmark, error) {
 	var newName any
 	if name != nil {
 		n, err := checkBookmarkName(*name)
@@ -214,8 +218,9 @@ func (s *Store) UpdateBookmark(ctx context.Context, userID, id int64, name *stri
 		snap = string(raw)
 	}
 	b, err := scanBookmark(s.Pool.QueryRow(ctx, `UPDATE User_Bookmarks
-		SET Name = COALESCE($3::text, Name), Snapshot = COALESCE($4::jsonb, Snapshot), Updated_UTC = UTC_Now()
-		WHERE User_ID = $1::bigint AND ID = $2::bigint RETURNING `+bookmarkCols, userID, id, newName, snap))
+		SET Name = COALESCE($3::text, Name), Snapshot = COALESCE($4::jsonb, Snapshot),
+		    Is_Pinned = COALESCE($5::boolean, Is_Pinned), Updated_UTC = UTC_Now()
+		WHERE User_ID = $1::bigint AND ID = $2::bigint RETURNING `+bookmarkCols, userID, id, newName, snap, pinned))
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}

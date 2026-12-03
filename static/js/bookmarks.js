@@ -17,11 +17,15 @@
 // which applies it (app.js); the menu's entries are links to it, so they
 // can be copied or kept among the browser's own bookmarks.
 //
+// A bookmark can be pinned (the pin in its row of the menu): it then shows
+// in the title bar too, after the Bookmarks button, as a link to its
+// address, one click away. Pinned ones are in the order of the list.
+//
 //   await loadBookmarks(userId)    fetch the user's list (and follow it live)
 //   bookmarkById(id)               one of them, or null
 //   applyBookmark(b)               set the view's preferences and filters; returns the view to show
 //   matchingBookmark()             the first bookmark that is exactly the current view, or null
-//   renderBookmarksMenu(slot)      the toolbar button and its menu
+//   renderBookmarksMenu(slot)      the toolbar button and its menu, and the pinned bookmarks after it
 //
 // A change made in another tab arrives as a "bookmarks" event scoped to the
 // user (realtime.js), which fetches the list again and redraws the page.
@@ -101,12 +105,18 @@ export function currentView() {
   return out;
 }
 
+/** Whether a bookmark is exactly the view as it is now: a test to put to
+ *  each of them. */
+function inView() {
+  const now = canonical(currentView());
+  return (b) => canonical(b.view || {}) === now;
+}
+
 /** The bookmark that is exactly the view as it is now, or null: the one
  *  applied last when it is, else the first. */
 export function matchingBookmark() {
   if (!list.length) return null;
-  const now = canonical(currentView());
-  const same = (b) => canonical(b.view || {}) === now;
+  const same = inView();
   const last = list.find((b) => b.id === applied);
   return last && same(last) ? last : list.find(same) || null;
 }
@@ -162,6 +172,13 @@ async function rename(b) {
   rerender();
 }
 
+async function setPinned(b, pinned) {
+  try {
+    const next = await api.updateBookmark(account, b.id, { pinned });
+    list = list.map((x) => (x.id === next.id ? next : x));
+  } catch (e) { report(e); }
+}
+
 async function remove(b) {
   const ok = await confirmDialog({ title: `Delete the bookmark “${b.name}”?`, text: 'The view on screen stays as it is.', action: 'Delete', danger: true });
   if (!ok) return;
@@ -195,9 +212,11 @@ function describe(b) {
   return parts.join(', ');
 }
 
+const ACTION_ICON = { pin: 'pin', up: 'arrow-up', down: 'arrow-down', update: 'refresh', rename: 'edit', trash: 'trash' };
+
 /** The menu's content: a row per bookmark (a link that applies it, and
- *  buttons to move it, make it the current view, rename and delete it),
- *  then "Save current view as…". */
+ *  buttons to pin it to the title bar, move it, make it the current view,
+ *  rename and delete it), then "Save current view as…". */
 function menuPanel(rebuild) {
   const match = matchingBookmark();
   const panel = el('div', { class: 'menu bookmarks-menu', role: 'menu', id: 'bookmarks-menu', 'aria-label': 'Bookmarks' });
@@ -208,10 +227,11 @@ function menuPanel(rebuild) {
   if (!list.length) panel.append(el('div', { class: 'menu-note' }, 'No bookmarks yet. Set the page up the way you want it and save it here.'));
   list.forEach((b, i) => {
     const current = match?.id === b.id;
-    const act = (name, label, title, fn, disabled = false) => el('button', {
+    const act = (name, label, title, fn, disabled = false, pressed = null) => el('button', {
       type: 'button', class: `bare icon bm-${name}`, title, 'aria-label': `${label} “${b.name}”`, disabled: disabled ? true : null,
+      'aria-pressed': pressed == null ? null : String(pressed),
       onClick: async (e) => { e.stopPropagation(); await fn(); rebuild(); },
-    }, icon(name === 'up' ? 'arrow-up' : name === 'down' ? 'arrow-down' : name === 'update' ? 'refresh' : name === 'rename' ? 'edit' : 'trash'));
+    }, icon(ACTION_ICON[name]));
     panel.append(el('div', { class: `bm-row${current ? ' current' : ''}`, dataset: { bookmark: b.id } },
       el('a', {
         class: 'bm-apply', role: 'menuitem', href: `#/view/${b.id}`, 'aria-current': current ? 'true' : null,
@@ -219,6 +239,7 @@ function menuPanel(rebuild) {
         onClick: () => closeMenu?.(),
       }, el('span', { class: 'menu-icon' }, icon(VIEW_NAME[b.view?.view] ? b.view.view : 'table')), el('span', { class: 'menu-label' }, b.name)),
       el('span', { class: 'bm-actions' },
+        act('pin', 'Pin', b.pinned ? 'Pinned to the title bar. Click to unpin' : 'Pin to the title bar, after the Bookmarks button', () => setPinned(b, !b.pinned), false, !!b.pinned),
         act('up', 'Move up', 'Move up', () => move(b, -1), i === 0),
         act('down', 'Move down', 'Move down', () => move(b, 1), i === list.length - 1),
         act('update', 'Update', current ? 'This is the view on screen' : 'Update: make this bookmark the view on screen', () => updateToCurrent(b), current),
@@ -241,6 +262,23 @@ function menuPanel(rebuild) {
  *  another page (or another view, or a bookmark) closes it. */
 let button = null;
 let rebuildOpen = null; // redraws the open menu's content, or null
+// The pinned bookmarks, after the button: links to their addresses, drawn
+// anew with every change (their own element, so the button, which may have
+// the menu open under it, stays where it is).
+const pins = el('div', { class: 'bm-pins', role: 'group', 'aria-label': 'Pinned bookmarks' });
+
+function drawPins() {
+  const same = inView();
+  const pinned = list.filter((b) => b.pinned);
+  pins.hidden = !pinned.length;
+  pins.replaceChildren(...pinned.map((b) => {
+    const current = same(b);
+    return el('a', {
+      class: `bm-pinned${current ? ' active' : ''}`, href: `#/view/${b.id}`, 'aria-current': current ? 'true' : null, dataset: { bookmark: b.id },
+      title: `${current ? 'In view now' : 'Show'} “${b.name}”: ${describe(b)}`,
+    }, icon(VIEW_NAME[b.view?.view] ? b.view.view : 'table'), el('span', { class: 'bm-pinned-name' }, b.name));
+  }));
+}
 
 function markButton() {
   const match = matchingBookmark();
@@ -261,6 +299,7 @@ function makeButton() {
       panel = next;
       closeMenu.reposition();
       markButton();
+      drawPins();
     }
     const close = popover(btn, panel, {
       flush: true,
@@ -282,6 +321,7 @@ function makeButton() {
 export function renderBookmarksMenu(slot) {
   button ??= makeButton();
   markButton();
-  slot.replaceChildren(button);
+  drawPins();
+  slot.replaceChildren(button, pins);
   rebuildOpen?.();
 }

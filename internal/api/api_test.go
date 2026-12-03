@@ -793,10 +793,23 @@ func TestBookmarkEndpoints(t *testing.T) {
 	if c := call(t, srv, "PATCH", path+"/"+id, map[string]any{"view": map[string]string{"view": "table"}}, &b); c != 200 || b["name"] != "Renamed" || len(b["view"].(map[string]any)) != 1 {
 		t.Fatalf("new view: %d %v", c, b)
 	}
-	for _, bad := range []any{`{"view": null}`, map[string]any{"view": map[string]string{"sort": "x"}}} {
+	for _, bad := range []any{`{"view": null}`, map[string]any{"view": map[string]string{"sort": "x"}}, `{"pinned": "yes"}`, `{"pinned": 1}`} {
 		if c := call(t, srv, "PATCH", path+"/"+id, bad, nil); c != 400 {
 			t.Errorf("patch %v: expected 400, got %d", bad, c)
 		}
+	}
+	// Pinned to the title bar or not: off to start with, and a change of its own.
+	if b["pinned"] != false {
+		t.Fatalf("a new bookmark is not pinned: %v", b)
+	}
+	if c := call(t, srv, "PATCH", path+"/"+id, map[string]any{"pinned": true}, &b); c != 200 || b["pinned"] != true || b["name"] != "Renamed" || len(b["view"].(map[string]any)) != 1 {
+		t.Fatalf("pin: %d %v", c, b)
+	}
+	if c := call(t, srv, "GET", path, nil, &list); c != 200 || len(list) != 1 || list[0]["pinned"] != true {
+		t.Fatalf("listed pinned: %d %v", c, list)
+	}
+	if c := call(t, srv, "POST", path, map[string]any{"name": "Pinned at birth", "view": view, "pinned": true}, nil); c != 400 {
+		t.Errorf("pinned is not part of a new bookmark: expected 400, got %d", c)
 	}
 	var second map[string]any
 	call(t, srv, "POST", path, map[string]any{"name": "Second", "view": map[string]string{}}, &second)

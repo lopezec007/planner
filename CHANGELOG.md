@@ -6,6 +6,11 @@ shows these entries when a release is installed, so every release adds its
 own: a `## X.Y.Z (date)` line, then `### Changed` and `### Fixed` with one
 plain line per bullet.
 
+## 2.2.0 (2026-12-03)
+
+### Changed
+- A bookmark can be pinned to the title bar, to the right of the Bookmarks button, where one click opens it.
+
 ## 2.1.3 (2026-12-03)
 
 ### Fixed

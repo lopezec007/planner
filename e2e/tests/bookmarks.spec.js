@@ -3,12 +3,15 @@ import { test, expect, become, asSam, prefsOf, clearBookmarks, openView } from '
 // Bookmarked views (bookmarks.js): the toolbar's Bookmarks menu saves the
 // view as it is (view, filters, search, Nested or Flat, sort, columns,
 // width, History) under a name, and puts it back when chosen, or when its
-// address (#/view/<id>) is opened. They are the user's own, kept on the
-// server. Evan's are deleted before each test (fixtures.js); Sam's here.
+// address (#/view/<id>) is opened. One that is pinned (the pin in its row
+// of the menu) is in the toolbar too, after the button. They are the user's
+// own, kept on the server. Evan's are deleted before each test
+// (fixtures.js); Sam's here.
 
 const button = (page) => page.locator('#btn-bookmarks');
 const menu = (page) => page.locator('#bookmarks-menu');
 const entry = (page, name) => menu(page).locator('.bm-row', { hasText: name });
+const pins = (page) => page.locator('.toolbar .bm-pinned');
 const preset = (page, name) => page.locator(`.search-preset[data-preset=${name}]`);
 const mine = async (api) => {
   const me = (await (await api.get('/api/me')).json()).user;
@@ -172,4 +175,110 @@ test('a bookmark saved in one tab shows in another\'s menu at once', async ({ pa
   await other.locator('#btn-bookmarks').click();
   await expect(other.locator('#bookmarks-menu .bm-row', { hasText: 'From the other tab' })).toBeVisible();
   await other.close();
+});
+
+test('a pinned bookmark sits after the Bookmarks button, one click away', async ({ page, request }) => {
+  await page.goto('/#/backlog');
+  await page.locator('#btn-flat').click();
+  await save(page, 'Backlog, flat');
+  await page.goto('/#/active');
+  await page.locator('#btn-nested').click();
+  await openView(page, 'matrix');
+  await save(page, 'Active on the matrix');
+  await expect(pins(page)).toHaveCount(0);
+
+  // Pinned from the menu, which stays open; they stand in the order of the list.
+  await button(page).click();
+  await expect(entry(page, 'Active on the matrix').locator('.bm-pin')).toHaveAttribute('aria-pressed', 'false');
+  await entry(page, 'Active on the matrix').locator('.bm-pin').click();
+  await expect(pins(page)).toHaveText(['Active on the matrix']);
+  await expect(entry(page, 'Active on the matrix').locator('.bm-pin')).toHaveAttribute('aria-pressed', 'true');
+  await entry(page, 'Backlog, flat').locator('.bm-pin').click();
+  await expect(pins(page)).toHaveText(['Backlog, flat', 'Active on the matrix']);
+  expect((await mine(request)).map((b) => b.pinned)).toEqual([true, true]);
+  await page.keyboard.press('Escape');
+  const [first, second] = await mine(request);
+  await expect(pins(page).nth(0)).toHaveAttribute('href', `#/view/${first.id}`);
+
+  // To the right of the button, on its line, and the one in view is lit.
+  const at = await button(page).boundingBox();
+  const pin = await pins(page).nth(0).boundingBox();
+  expect(pin.x).toBeGreaterThanOrEqual(at.x + at.width);
+  expect(Math.abs(pin.y - at.y)).toBeLessThan(2);
+  expect(pin.height).toBe(at.height);
+  await expect(pins(page).nth(1)).toHaveClass(/active/);
+  await expect(pins(page).nth(0)).not.toHaveClass(/active/);
+
+  // One click: another view, and back.
+  await pins(page).nth(0).click();
+  await expect(page.locator('#main > [data-view="table"]')).toBeVisible();
+  await expect(page).toHaveURL(/#\/table$/);
+  await expect(preset(page, 'backlog')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#btn-flat')).toHaveClass(/active/);
+  await expect(pins(page).nth(0)).toHaveClass(/active/);
+  await expect(pins(page).nth(0)).toHaveAttribute('aria-current', 'true');
+  await expect(pins(page).nth(1)).not.toHaveClass(/active/);
+  await pins(page).nth(1).click();
+  await expect(page.locator('#main > [data-view="matrix"]')).toBeVisible();
+  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pins(page).nth(1)).toHaveClass(/active/);
+  // The view changed by hand is no longer the bookmark.
+  await page.locator('#btn-history').click();
+  await expect(pins(page).nth(1)).not.toHaveClass(/active/);
+  await pins(page).nth(1).click();
+  await expect(page.locator('#btn-history')).toHaveAttribute('aria-pressed', 'false');
+  await expect(pins(page).nth(1)).toHaveClass(/active/);
+
+  // They are there on loading the page, and follow a move and a rename.
+  await page.reload();
+  await expect(pins(page)).toHaveText(['Backlog, flat', 'Active on the matrix']);
+  await button(page).click();
+  await entry(page, 'Active on the matrix').locator('.bm-up').click();
+  await expect(pins(page)).toHaveText(['Active on the matrix', 'Backlog, flat']);
+  await entry(page, 'Backlog, flat').locator('.bm-rename').click();
+  await page.locator('.modal input[type=text]').fill('Backlog');
+  await page.locator('.modal input[type=text]').press('Enter');
+  await expect(pins(page)).toHaveText(['Active on the matrix', 'Backlog']);
+  expect((await mine(request)).find((b) => b.id === first.id)).toMatchObject({ name: 'Backlog', pinned: true });
+
+  // Unpinned: out of the toolbar, still in the menu. Deleted: gone from both.
+  await button(page).click();
+  await entry(page, 'Backlog').locator('.bm-pin').click();
+  await expect(pins(page)).toHaveText(['Active on the matrix']);
+  await expect(entry(page, 'Backlog').locator('.bm-pin')).toHaveAttribute('aria-pressed', 'false');
+  expect((await mine(request)).find((b) => b.id === first.id).pinned).toBe(false);
+  await entry(page, 'Active on the matrix').locator('.bm-trash').click();
+  await page.locator('.modal-foot button', { hasText: 'Delete' }).click();
+  await expect(pins(page)).toHaveCount(0);
+  expect((await mine(request)).map((b) => b.id)).toEqual([first.id]);
+  expect(second.name).toBe('Active on the matrix');
+});
+
+test('a bookmark pinned in one tab shows in another\'s toolbar at once; Sam\'s toolbar has none of Evan\'s', async ({ page, context, request }) => {
+  const me = (await (await request.get('/api/me')).json()).user;
+  const made = await request.post(`/api/users/${me.id}/bookmarks`, { data: { name: 'A name long enough that the toolbar has to cut it short', view: { view: 'timeline' } } });
+  expect(made.status()).toBe(201);
+  const b = await made.json();
+  expect(b.pinned).toBe(false);
+  const other = await context.newPage();
+  await other.goto('/#/table');
+  await expect(other.locator('#btn-bookmarks')).toBeVisible();
+  await expect(pins(other)).toHaveCount(0);
+  await page.goto('/#/table');
+  await button(page).click();
+  await entry(page, 'A name long enough').locator('.bm-pin').click();
+  await expect(pins(other)).toHaveCount(1);
+  // The whole name is in the tooltip; the link itself is kept short.
+  await expect(pins(other)).toHaveAttribute('title', /“A name long enough that the toolbar has to cut it short”: Timeline, Nested/);
+  expect((await pins(other).boundingBox()).width).toBeLessThanOrEqual(190);
+  await pins(other).click();
+  await expect(other.locator('#main > [data-view="timeline"]')).toBeVisible();
+  await expect(pins(other)).toHaveClass(/active/);
+  await other.close();
+
+  await become(page, 'Sam');
+  await page.reload();
+  await expect(button(page)).toBeVisible();
+  await expect(pins(page)).toHaveCount(0);
+  await become(page, 'Evan');
 });

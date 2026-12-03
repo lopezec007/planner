@@ -75,20 +75,45 @@ func TestBookmarks(t *testing.T) {
 	}
 
 	// Rename, replace the view, or both; another user's is not found.
-	if got, err := s.UpdateBookmark(ctx, evan.ID, a.ID, str("Grouped"), nil); err != nil || got.Name != "Grouped" || got.View["view"] != "matrix" {
+	if got, err := s.UpdateBookmark(ctx, evan.ID, a.ID, str("Grouped"), nil, nil); err != nil || got.Name != "Grouped" || got.View["view"] != "matrix" {
 		t.Fatalf("rename: %+v %v", got, err)
 	}
-	if got, err := s.UpdateBookmark(ctx, evan.ID, a.ID, nil, map[string]string{"view": "timeline"}); err != nil || got.Name != "Grouped" || got.View["view"] != "timeline" || len(got.View) != 1 {
+	if got, err := s.UpdateBookmark(ctx, evan.ID, a.ID, nil, map[string]string{"view": "timeline"}, nil); err != nil || got.Name != "Grouped" || got.View["view"] != "timeline" || len(got.View) != 1 {
 		t.Fatalf("new view: %+v %v", got, err)
 	}
-	if _, err := s.UpdateBookmark(ctx, evan.ID, a.ID, str("active, FLAT"), nil); err == nil || !strings.Contains(err.Error(), "already have") {
+	if _, err := s.UpdateBookmark(ctx, evan.ID, a.ID, str("active, FLAT"), nil, nil); err == nil || !strings.Contains(err.Error(), "already have") {
 		t.Fatalf("rename onto another: %v", err)
 	}
-	if _, err := s.UpdateBookmark(ctx, evan.ID, a.ID, nil, map[string]string{"view": "x"}); !isValidation(err) {
+	if _, err := s.UpdateBookmark(ctx, evan.ID, a.ID, nil, map[string]string{"view": "x"}, nil); !isValidation(err) {
 		t.Fatalf("bad view: %v", err)
 	}
-	if _, err := s.UpdateBookmark(ctx, sam.ID, a.ID, str("Mine now"), nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateBookmark(ctx, sam.ID, a.ID, str("Mine now"), nil, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another's: %v", err)
+	}
+
+	// Pinned or not: off to start with, changed on its own, and left alone
+	// by a rename or a new view.
+	if a.Pinned || b.Pinned {
+		t.Fatalf("a new bookmark is not pinned: %+v %+v", a, b)
+	}
+	on, off := true, false
+	if got, err := s.UpdateBookmark(ctx, evan.ID, a.ID, nil, nil, &on); err != nil || !got.Pinned || got.Name != "Grouped" || got.View["view"] != "timeline" {
+		t.Fatalf("pin: %+v %v", got, err)
+	}
+	if got, err := s.UpdateBookmark(ctx, evan.ID, a.ID, str("Grouped"), map[string]string{"view": "timeline"}, nil); err != nil || !got.Pinned {
+		t.Fatalf("a pinned one, renamed: %+v %v", got, err)
+	}
+	if bs, err := s.Bookmarks(ctx, evan.ID); err != nil || !bs[0].Pinned || bs[1].Pinned {
+		t.Fatalf("listed: %+v %v", bs, err)
+	}
+	if _, err := s.UpdateBookmark(ctx, sam.ID, a.ID, nil, nil, &on); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("pin another's: %v", err)
+	}
+	if got, err := s.UpdateBookmark(ctx, evan.ID, a.ID, nil, nil, &off); err != nil || got.Pinned {
+		t.Fatalf("unpin: %+v %v", got, err)
+	}
+	if _, err := s.UpdateBookmark(ctx, evan.ID, a.ID, nil, nil, &on); err != nil {
+		t.Fatal(err)
 	}
 
 	// Reorder: every bookmark once.
@@ -100,6 +125,9 @@ func TestBookmarks(t *testing.T) {
 	got, err := s.ReorderBookmarks(ctx, evan.ID, ids)
 	if err != nil || got[0].ID != ids[0] || got[1].ID != ids[1] || got[2].ID != ids[2] {
 		t.Fatalf("reorder: %+v %v", got, err)
+	}
+	if got[0].Pinned || !got[1].Pinned || got[2].Pinned { // the pin goes with its bookmark
+		t.Fatalf("pins after the reorder: %+v", got)
 	}
 	for _, bad := range [][]int64{ids[:2], {ids[0], ids[0], ids[1]}, append(ids, 999)} {
 		if _, err := s.ReorderBookmarks(ctx, evan.ID, bad); !isValidation(err) {

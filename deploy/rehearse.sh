@@ -90,7 +90,7 @@ OV=${OLD_TAG#v}
 OLD=$OUT/$OLD_TAG            # the old release's tree
 OLD_BIN=$OUT/planner-$OLD_TAG
 NEW_BIN=$OUT/planner
-# This tree's version, as its binary says it ("planner 2.1.3 (...)"), and the same for a pattern.
+# This tree's version, as its binary says it ("planner 2.2.0 (...)"), and the same for a pattern.
 NV=$("$NEW_BIN" -version | awk '{print $2}')
 NVRE=${NV//./\\.}
 BURROW_BIN=$OUT/burrow

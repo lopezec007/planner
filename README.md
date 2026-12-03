@@ -204,10 +204,14 @@ are the way back to 1.x.
    with next time; collapsed parents, open rows, the Timeline's zoom, the
    Colours menu and the scratch pad stay as they are. The button is lit, and
    its menu ticks the bookmark, while the view on screen is exactly one of
-   them. In the menu each bookmark has buttons to move it up or down, to
-   update it to the view on screen, to rename it and to delete it. Each has
-   an address, `#/view/<id>` (the menu's entries are links to it), which
-   opens it. Bookmarks are yours alone, kept on the server (at most 50,
+   them. In the menu each bookmark has buttons to pin it, to move it up or
+   down, to update it to the view on screen, to rename it and to delete it.
+   A pinned bookmark is also in the title bar, to the right of the
+   Bookmarks button, one click away (lit while it is the view on screen;
+   pinned ones stand in the order of the menu, and a long name is cut short
+   there); its pin in the menu unpins it. Each has
+   an address, `#/view/<id>` (the menu's entries and the pinned ones are
+   links to it), which opens it. Bookmarks are yours alone, kept on the server (at most 50,
    names up to 60 characters, unique for you whatever the case); a change
    shows in your other tabs at once. A bookmark whose filters name a user
    who has since gone is applied as stored filters are (that filter is
@@ -407,6 +411,9 @@ server's. A project's status decides under which filter its tasks appear.
 > `closed_days` out of every view unless `history` is "1" (the API still
 > returns every item, `closed_at` included); the app does that only if it
 > applies the same rule itself.
+>
+> **2.2:** nothing the app decodes has changed. New and optional for it: a
+> bookmark's `pinned` (whether it is in the web pages' title bar).
 
 A phone client lives in [android/](android/): Kotlin and Jetpack Compose,
 built for GrapheneOS first, offline-tolerant, talking to the same API over the
@@ -707,7 +714,7 @@ Layout:
       js/realtime.js      server-sent events: reloads the page when another client changes something
       js/scratch.js       the scratch pad panel (the shared pane and the user's own)
       js/prefs.js         the user's preferences, kept on the server
-      js/bookmarks.js     bookmarked views: the Bookmarks menu, saving and applying them, #/view/<id>
+      js/bookmarks.js     bookmarked views: the Bookmarks menu, saving, applying and pinning them, #/view/<id>
       js/sort.js          column sort: comparator, header-click rule, Sort menu
       js/columns.js       column definitions, widths, hidden columns and the Columns menu
       js/icons.js         inline SVG icons for the toolbar
@@ -801,14 +808,15 @@ below are under `/planner/`.
                                        scratch_split, scratch_wrap); history: "1" shows done and cancelled items
                                        closed longer ago than closed_days, "0" (the default) leaves them out
     GET    /api/users/{id}/scratch    PUT /api/users/{id}/scratch {text}   the user's scratch pad {text, updated_at}
-    GET    /api/users/{id}/bookmarks  [{id, name, view, sort_order, created_at, updated_at}] in the user's order
+    GET    /api/users/{id}/bookmarks  [{id, name, view, pinned, sort_order, created_at, updated_at}] in the user's order
     POST   /api/users/{id}/bookmarks {name, view}   201; view: {key: value} of the preference keys view, flat,
                                       narrow, multicol, multicol_count, sort, blocked_last, closed_last, hidden_cols,
                                       filters, history, bar_color, point_color, matrix_labels, matrix_size,
                                       matrix_hide_closed (each validated as PATCH .../prefs does) and search (text,
                                       200 characters at most); name 1-60 characters, unique per user whatever the
-                                      case (400); at most 50 bookmarks a user (400)
-    PATCH  /api/users/{id}/bookmarks/{bid} {name?, view?}   rename and/or replace the view
+                                      case (400); at most 50 bookmarks a user (400); a new one is not pinned
+    PATCH  /api/users/{id}/bookmarks/{bid} {name?, view?, pinned?}   rename, replace the view, and/or pin it to
+                                      the title bar (true) or unpin it (false)
     DELETE /api/users/{id}/bookmarks/{bid}                   204
     PUT    /api/users/{id}/bookmarks/order {ids: [...]}      every one of the user's bookmarks, in the new order
                                       prefs, scratch and bookmarks: a session may use only its own id (403); a
