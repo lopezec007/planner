@@ -6,6 +6,11 @@ shows these entries when a release is installed, so every release adds its
 own: a `## X.Y.Z (date)` line, then `### Changed` and `### Fixed` with one
 plain line per bullet.
 
+## 2.1.3 (2026-12-03)
+
+### Fixed
+- An upgrade no longer stops because the old Planner 1.x database file was opened or written to after its data moved into Burrow; that file is not looked at again.
+
 ## 2.1.2 (2026-12-03)
 
 ### Fixed

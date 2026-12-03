@@ -35,11 +35,14 @@
 #       SQLite file untouched, Planner answering to a session and to an API
 #       token and to nobody else, a new user's first password, the old port
 #       closed;
-#    5. both installers a second time: nothing moves, nothing is lost;
+#    5. both installers a second time: nothing moves, nothing is lost; nor
+#       when the SQLite file has been written to since by something else;
 #    6. the way back, as the README has it (deploy/uninstall.sh, the old
 #       planner.env put back, the 1.8 installer), and forward again, both
-#       ways: with what Burrow's database has, and with the file as 1.8 left
-#       it. Without that choice made, the installer refuses;
+#       ways: with what Burrow's database has (the installer's own way, the
+#       file not looked at again), and with the file as 1.8 left it (the
+#       schema emptied and the note removed first). A file without the
+#       note and a schema with items: the installer refuses;
 #    7. deploy/uninstall.sh --purge: not confirmed, then done; a new
 #       installation on the machine it leaves; and the purge of that.
 #
@@ -87,6 +90,9 @@ OV=${OLD_TAG#v}
 OLD=$OUT/$OLD_TAG            # the old release's tree
 OLD_BIN=$OUT/planner-$OLD_TAG
 NEW_BIN=$OUT/planner
+# This tree's version, as its binary says it ("planner 2.1.3 (...)"), and the same for a pattern.
+NV=$("$NEW_BIN" -version | awk '{print $2}')
+NVRE=${NV//./\\.}
 BURROW_BIN=$OUT/burrow
 OLD_PORT=${REHEARSE_OLD_PORT:-28140}
 PORT=${REHEARSE_PORTAL_PORT:-28445}
@@ -286,7 +292,8 @@ same_data() {
     eq "settings" "$a/settings.json" "$b/settings.json" $(python3 -c 'import json, sys; a, b = (json.load(open(f)) for f in sys.argv[1:3]); print(" ".join(sorted(set(a) - set(b))))' "$a/settings.json" "$b/settings.json")
     eq "the shared scratch pad" "$a/scratch.json" "$b/scratch.json"
     for id in $(J "' '.join(str(u['id']) for u in d)" <"$a/users.json"); do
-        eq "user $id: preferences" "$a/prefs-$id.json" "$b/prefs-$id.json"
+        # (history: a preference 2.1 added, with its default; 1.8 has none to compare it with.)
+        eq "user $id: preferences" "$a/prefs-$id.json" "$b/prefs-$id.json" history
         eq "user $id: scratch pad" "$a/scratch-$id.json" "$b/scratch-$id.json"
     done
     cat "$a"/item-*.json | python3 -c 'import sys, json; d = json.JSONDecoder(); s = sys.stdin.read(); out = []; i = 0
@@ -465,7 +472,7 @@ has "it says what changes for people" "$out" 'Everyone logs in at the portal'
 has "and that two users have a password to choose" "$out" '2 of Planner.s users were not users of Burrow and are now'
 has "and for the Android app" "$out" 'Android app: it needs version 1\.2 or later'
 has "it converts planner.env" "$out" 'converting /etc/planner/planner.env \(the old one is kept as /etc/planner/planner.env.pre-burrow\)'
-has "it reports the new version" "$out" '^planner 2\.0\.0 .* is running, behind Burrow'
+has "it reports the new version" "$out" "^planner $NVRE .* is running, behind Burrow"
 hasnt "the import's file names are the real file's, not the scratch copy's" "$out" '/var/tmp/planner-move'
 ck "planner.service is running" systemctl is-active planner
 ck "the portal answers (it was restarted for its new group)" wait_for "$P/api/version"
@@ -521,7 +528,7 @@ is "the unit runs as" "$(ps -o user= -p "$(cat /run/fake-systemd/pid/planner.ser
 is "the socket's directory" "$(mode /run/planner)" "planner:planner 750"
 is "the socket" "$(mode /run/planner/planner.sock)" "planner:planner 660"
 has "user burrow is in group planner" "$(id -nG burrow)" '(^| )planner( |$)'
-has "the service says where it listens" "$(last_start)" 'planner 2\.0\.0 \(rehearsal\) listening on unix:/run/planner/planner\.sock \(schema planner\)'
+has "the service says where it listens" "$(last_start)" "planner $NVRE \\(rehearsal\\) listening on unix:/run/planner/planner\\.sock \\(schema planner\\)"
 hasnt "it had nothing to migrate (the move made the tables)" "$(last_start)" 'applied schema migration'
 ck "the old port is closed" closed
 is "the tables are in schema planner, owned by role planner" "$(pg -d burrow -c "SELECT DISTINCT schemaname || '/' || tableowner FROM pg_tables WHERE schemaname NOT IN ('core', 'pg_catalog', 'information_schema')")" "planner/planner"
@@ -541,7 +548,7 @@ is "no scratch directory is left" "$(ls -d /var/tmp/planner-move.* 2>/dev/null |
 
 echo "  -- through the portal: a session"
 is "/planner/api/me is the logged-in user" "$(api GET /planner/api/me | J "(d['user']['name'], d['user']['is_admin'])")" "('evan', True)"
-is "/planner/api/version" "$(api GET /planner/api/version | J "d['version']")" "2.0.0"
+is "/planner/api/version" "$(api GET /planner/api/version | J "d['version']")" "$NV"
 page=$(api GET /planner/)
 has "the page" "$page" '<title>[^<]*Planner'
 [[ -z "${REHEARSE_VERBOSE:-}" ]] || { echo "---- the page"; head -n 40 <<<"$page" | cut -c1-160; echo "----"; }
@@ -594,7 +601,7 @@ is "logging in without one is refused" "$(code -c "$JAR2" -X POST "$P/api/auth/l
 is "Sam chooses one, and is logged in" "$(curl -sk -b "$JAR2" -c "$JAR2" -X POST "$P/api/auth/first-password" -H "Origin: $P" -H 'Content-Type: application/json' -d "{\"user_id\":$SAM_NEW,\"password\":\"sams-own-password\"}" | J "d['user']['name']")" Sam
 is "in Planner too" "$(curl -sk -b "$JAR2" "$P/planner/api/me" | J "(d['user']['id'], d['user']['name'], d['user']['is_admin'])")" "($SAM_NEW, 'Sam', False)"
 curl -sk -b "$JAR2" "$P/planner/api/users/$SAM_NEW/prefs" >"$SAVE/sam-prefs.json"
-eq "with the preferences Sam had in 1.8" "$SAVE/old/prefs-$SAM.json" "$SAVE/sam-prefs.json"
+eq "with the preferences Sam had in 1.8" "$SAVE/old/prefs-$SAM.json" "$SAVE/sam-prefs.json" history
 is "and the scratch pad" "$(curl -sk -b "$JAR2" "$P/planner/api/users/$SAM_NEW/scratch" | J "d['text']")" "Sam: call the insurer"
 api DELETE /planner/api/items/$OWN >/dev/null
 is "nobody chooses it a second time" "$(code -X POST "$P/api/auth/first-password" -H "Origin: $P" -H 'Content-Type: application/json' -d "{\"user_id\":$SAM_NEW,\"password\":\"someone-elses\"}")" 409
@@ -629,6 +636,21 @@ is "Sam's password still does" "$(code -X POST "$P/api/auth/login" -H "Origin: $
 save_new "$SAVE/new2" "$SAVE/old"
 same_data "$SAVE/old" "$SAVE/new2"
 
+step "5b. the SQLite file written to since the move (another program opened it): the installer carries on"
+# What stopped an upgrade of a machine in use, up to 2.1.2: the file newer than the note beside it.
+touch "$DBF"
+ck "the file is newer than the note beside it" test "$DBF" -nt "$MARKER"
+(cd "$REPO" && deploy/install.sh "$NEW_BIN") >"$LOG" 2>&1; rc=$?
+said "deploy/install.sh (run 4)"
+is "install.sh exits 0" "$rc" 0
+[[ $rc == 0 ]] || show_log "install.sh, the file touched" 60
+out=$(cat "$LOG")
+hasnt "it does not stop to ask which data" "$out" 'written to after|can carry on with one or the other'
+hasnt "nothing is moved" "$out" 'moving it behind Burrow|importing the data|converting /etc'
+ck "planner.service is running" systemctl is-active planner
+is "the rows are all there" "$(rows)" "$before_rows"
+is "still two copies in the backup directory" "$(ls /var/lib/planner/backups/planner-pre-burrow-*.db | wc -l)" 2
+
 # ------------------------------------------------------------------ 6. back and forth
 # back: the way back to 1.8, as the README has it.
 back() {
@@ -658,35 +680,24 @@ login
 is "the portal's launcher no longer has Planner" "$(api GET /api/session | J "[a['name'] for a in d['apps']]")" "[]"
 is "and passes nothing on to it" "$(code -b "$JAR" "$P/planner/api/items")" 404
 
-step "6b. forward again, after 1.8 was used: the installer will not choose"
+step "6b. forward again, after 1.8 was used: with what Burrow's database has (the file was moved, and is not looked at again)"
 BACK1=$(old POST /api/items "{\"type\":\"task\",\"parent_id\":$FIN,\"title\":\"made in 1.8, after going back\",\"owner_id\":$SAM}" | oid)
 is "an item is made in 1.8" "$BACK1" 15
-old_now=$(old GET /api/items | sha)
-(cd "$REPO" && deploy/install.sh "$NEW_BIN") >"$LOG" 2>&1; rc=$?
-said "deploy/install.sh (run 4)"
-out=$(cat "$LOG")
-is "install.sh stops" "$rc" 1
-has "it says why" "$out" 'was written to after its data was moved into Burrow.s database'
-has "and both ways on" "$out" "sudo touch $MARKER"
-has "and that nothing changed" "$out" 'Planner 2 was not installed, and what was running is still running'
-ck "1.8 is still running" systemctl is-active planner
-is "and serving" "$(old GET /api/items | sha)" "$old_now"
-is "the schema is as it was" "$(rows)" "$before_rows"
-has "the unit is still 1.x's" "$(cat /etc/systemd/system/planner.service)" '^Environment=PLANNER_DB='
-
-step "6c. forward with what Burrow's database has (touch the note)"
-touch "$MARKER"
+ck "the file is newer than the note beside it" test "$DBF" -nt "$MARKER" -o "$DBF-wal" -nt "$MARKER"
+note_before=$(sha <"$MARKER")
 (cd "$REPO" && deploy/install.sh "$NEW_BIN") >"$LOG" 2>&1; rc=$?
 said "deploy/install.sh (run 5)"
 is "install.sh exits 0" "$rc" 0
 [[ $rc == 0 ]] || { show_log "install.sh, forward again" 60; journalctl -u planner -n 30; }
 out=$(cat "$LOG")
+hasnt "it does not stop to ask which data" "$out" 'written to after|can carry on with one or the other'
 hasnt "no data is moved" "$out" 'importing the data'
+is "the note is as it was" "$(sha <"$MARKER")" "$note_before"
 has "planner.env is converted again, the first copy kept" "$out" 'the old one is kept as /etc/planner/planner.env.pre-burrow\.[0-9TZ]+\)'
 is "two kept planner.env now" "$(ls "$ENVF".pre-burrow* | wc -l)" 2
 ck "planner.service is running" systemctl is-active planner
 ck "the old port is closed again" closed
-has "it is 2.0" "$(last_start)" 'planner 2\.0\.0 \(rehearsal\) listening on unix:/run/planner/planner\.sock'
+has "it is 2.0" "$(last_start)" "planner $NVRE \\(rehearsal\\) listening on unix:/run/planner/planner\\.sock"
 has "the 1.8 binary is kept again" "$(/usr/local/bin/planner.pre-burrow -version 2>&1)" "^planner $OV "
 ck "and is not the fallback" test ! -e /usr/local/bin/planner.prev
 login
@@ -695,20 +706,17 @@ is "with what the first move brought (not what 1.8 was given since)" "$(api GET 
 is "the token works again" "$(tok GET /planner/api/items | J "len(d)")" 11
 is "the rows" "$(rows)" "$before_rows"
 
-step "6d. back once more, and forward with the file as 1.8 left it (empty the schema, remove the note)"
+step "6c. back once more, and forward with the file as 1.8 left it (empty the schema, remove the note)"
 back "$before_rows"
 is "1.8 has what it was given since" "$(old GET /api/items | J "[i['title'] for i in d if i['id'] == $BACK1]")" "['made in 1.8, after going back']"
 old PATCH /api/items/$BACK1 '{"status":"in-progress"}' >/dev/null
 old PUT /api/users/$ALEX/scratch '{"text":"Alex, back in 1.8"}' >/dev/null
 save_old "$SAVE/old3"
-(cd "$REPO" && deploy/install.sh "$NEW_BIN") >"$LOG" 2>&1; rc=$?
-said "deploy/install.sh (run 6)"
-is "install.sh stops again (the file was written to)" "$rc" 1
-# The second way on, as the message has it.
+# As the README has it: the schema emptied, the note removed, then the installer.
 pg -d burrow -c 'DROP SCHEMA planner CASCADE' -c 'CREATE SCHEMA planner AUTHORIZATION planner' >/dev/null 2>&1
 rm -f "$MARKER"
 (cd "$REPO" && deploy/install.sh "$NEW_BIN") >"$LOG" 2>&1; rc=$?
-said "deploy/install.sh (run 7)"
+said "deploy/install.sh (run 6)"
 is "install.sh exits 0" "$rc" 0
 [[ $rc == 0 ]] || { show_log "install.sh, importing again" 80; journalctl -u planner -n 30; }
 out=$(cat "$LOG")
@@ -729,10 +737,10 @@ ck "the file is byte for byte the newest copy" cmp "$DBF" "$(ls /var/lib/planner
 ck "the note is beside the file again" test -s "$MARKER"
 is "migrate-to-burrow.sh --check finds nothing" "$(cd "$REPO" && deploy/migrate-to-burrow.sh --check >/dev/null 2>&1; echo $?)" 1
 
-step "6e. a file never moved, and a schema with items: the installer will not choose either"
+step "6d. a file never moved, and a schema with items: the installer will not choose"
 rm -f "$MARKER"
 (cd "$REPO" && deploy/install.sh "$NEW_BIN") >"$LOG" 2>&1; rc=$?
-said "deploy/install.sh (run 8)"
+said "deploy/install.sh (run 7)"
 out=$(cat "$LOG")
 is "install.sh stops" "$rc" 1
 has "it says why" "$out" 'is a Planner 1.x database that was never moved, and schema planner of database burrow already holds 15 item'
@@ -741,7 +749,7 @@ is "with its rows" "$(rows | cut -d'|' -f1)" 15
 is "and its answers" "$(api GET /planner/api/items | J "len(d)")" 12
 touch "$MARKER"
 (cd "$REPO" && deploy/install.sh "$NEW_BIN") >"$LOG" 2>&1; rc=$?
-said "deploy/install.sh (run 9)"
+said "deploy/install.sh (run 8)"
 is "with the choice made (the note), install.sh exits 0" "$rc" 0
 is "and nothing was moved" "$(rows | cut -d'|' -f1)" 15
 
@@ -774,7 +782,7 @@ is "the token opens nothing any more" "$(code "$P/planner/api/items" -H "Authori
 
 step "7b. a new installation, on the machine the purge left"
 (cd "$REPO" && deploy/install.sh "$NEW_BIN") >"$LOG" 2>&1; rc=$?
-said "deploy/install.sh (run 10)"
+said "deploy/install.sh (run 9)"
 is "install.sh exits 0" "$rc" 0
 [[ $rc == 0 ]] || { show_log "install.sh, new installation" 60; journalctl -u planner -n 30; }
 out=$(cat "$LOG")

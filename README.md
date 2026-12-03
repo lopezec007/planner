@@ -554,23 +554,26 @@ sudo cp /etc/planner/planner.env.pre-burrow /etc/planner/planner.env
 git checkout v1.8.0 && sudo deploy/install.sh             # 1.x's own installer; it serves the file again
 ```
 
-**And forward again.** The installer does not import a file twice, and it
-does not choose between two sets of data: when the file was written to
-after the move (1.x ran again), it stops, changes nothing, and names the two
-ways on:
+**And forward again.** `sudo deploy/install.sh` from the 2.0 checkout. The
+installer does not import a file twice: once the note
+(`planner.db.moved-to-burrow`) is beside the file, the file is not looked at
+again, and Planner 2 carries on with what Burrow's database has. What 1.x was
+given after going back stays behind in the file. (Up to 2.1.2 the installer
+stopped when the file had been written to after the move; any program that
+opened the file could set that off, so it no longer checks.)
+
+To import the file as it is now instead, first empty Planner's schema and
+remove the note (what Planner 2 has in Burrow's database is deleted):
 
 ```bash
-# carry on with what Burrow's database has (what 1.x was given since stays behind in the file):
-sudo touch /var/lib/planner/planner.db.moved-to-burrow
-
-# or: import the file as it is now (what Planner 2 has in Burrow's database is deleted):
 sudo -u postgres psql burrow -c 'DROP SCHEMA planner CASCADE' -c 'CREATE SCHEMA planner AUTHORIZATION planner'
 sudo rm -f /var/lib/planner/planner.db.moved-to-burrow
 ```
 
-then `sudo deploy/install.sh` from the 2.0 checkout. A second import matches
-everyone by name (they are Burrow's users by now), so nobody is added twice
-and passwords are kept.
+then the installer. A second import matches everyone by name (they are
+Burrow's users by now), so nobody is added twice and passwords are kept.
+(A file without the note and a schema that holds items: there the installer
+does stop, changes nothing, and names these two ways on.)
 
 `deploy/rehearse.sh` (`make rehearse`) plays all of this through, as root in
 a throwaway namespace: 1.8.0 installed and filled, a move that fails, the

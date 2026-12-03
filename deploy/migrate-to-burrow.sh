@@ -44,9 +44,15 @@
 #
 # What it will not do is choose between two sets of data. When the SQLite
 # file and Planner's schema in Burrow's database could both be the one in
-# use (the file was never moved and the schema already holds items; or the
-# file was moved, and written to again afterwards, by a 1.x that was gone
-# back to), it changes nothing, says so and how to pick one, and exits 3.
+# use (the file was never moved and the schema already holds items), it
+# changes nothing, says so and how to pick one, and exits 3.
+#
+# Once the note is beside the file, the file is done with: the data in use
+# is what Burrow's database has, whatever happens to the file afterwards (it
+# is not looked at again; a 1.x that was gone back to and wrote to it, or
+# another program that opened it, changes nothing here). To import it a
+# second time instead, empty Planner's schema and remove the note (README,
+# "Upgrading from 1.x").
 #
 # Going back to 1.x afterwards: README, "Upgrading from 1.x". In short:
 # deploy/uninstall.sh, put planner.env.pre-burrow back as planner.env if
@@ -154,17 +160,14 @@ need_database() {
 }
 
 # The file and the schema could both be the data in use; which, is not this
-# script's to decide. Prints why (nothing when there is no such doubt).
+# script's to decide. Prints why (nothing when there is no such doubt: a
+# file with the note beside it was moved, and is not looked at again).
 conflict() {
     is_sqlite "$LEGACY_FILE" || return 0
-    local n
-    if [[ ! -e "$MARKER" ]]; then
-        n=$(target_items)
-        [[ -n "$n" && "$n" != 0 ]] || return 0
-        echo "$LEGACY_FILE is a Planner 1.x database that was never moved, and schema $SCHEMA of database $TARGET_DB already holds $n item(s)."
-    elif [[ "$LEGACY_FILE" -nt "$MARKER" || "$LEGACY_FILE-wal" -nt "$MARKER" ]]; then
-        echo "$LEGACY_FILE was written to after its data was moved into Burrow's database (Planner 1.x ran again): what was entered since is only in that file."
-    fi
+    [[ ! -e "$MARKER" ]] || return 0
+    local n; n=$(target_items)
+    [[ -n "$n" && "$n" != 0 ]] || return 0
+    echo "$LEGACY_FILE is a Planner 1.x database that was never moved, and schema $SCHEMA of database $TARGET_DB already holds $n item(s)."
 }
 
 # refuse WHY: say it, and the two ways on; exit 3 with nothing changed.
