@@ -6,6 +6,12 @@ shows these entries when a release is installed, so every release adds its
 own: a `## X.Y.Z (date)` line, then `### Changed` and `### Fixed` with one
 plain line per bullet.
 
+## 2.1.2 (2026-12-03)
+
+### Fixed
+- With the Narrow width, the Owner and Assignee columns are slimmer and the Title (in Flat, Task) column takes the room.
+- With the Narrow width in Flat, the table keeps to the capped width instead of running a little past it.
+
 ## 2.1.1 (2026-12-02)
 
 ### Fixed

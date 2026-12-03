@@ -283,7 +283,8 @@ are the way back to 1.x.
    Ongoing or Project (it goes last there), through the same kind of
    search box as the dependencies. The **Wide / Narrow / Columns** icons
    choose the table's width: Wide uses the whole window, Narrow caps the
-   width on very wide screens, and Columns continues the table in a second
+   width on very wide screens (and slims the Owner and Assignee columns,
+   so the titles get more of it), and Columns continues the table in a second
    (third, ...) column beside the first whenever the window has room for
    more than one, each with its own header and with every Ongoing/Project
    kept whole in one column (on a narrower window it is the same as Wide;

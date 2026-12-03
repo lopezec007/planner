@@ -288,6 +288,9 @@ export function userControl(item, field, saver) {
       openSelect();
       return;
     }
+    // Narrow: the chips may be wider than the slim cell; they then lie over
+    // the next one and need a backing (edit.css).
+    wrap.classList.toggle('over', wrap.getBoundingClientRect().right > wrap.parentElement.getBoundingClientRect().right);
     (wrap.querySelector('[aria-pressed="true"]') || wrap.firstElementChild)?.focus();
   };
 

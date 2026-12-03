@@ -261,7 +261,7 @@ export function mount(ctx, currentView) {
       const keep = active?.classList.contains('chip-pick') || active?.dataset.levelPicked || active?.getAttribute('aria-expanded') === 'true';
       const chipFocus = keep ? captureFocus(main) : null;
       main.replaceChildren(...[hint, wrap].filter(Boolean));
-      renderTable(wrap, { ...tableOpts, mode: 'full', multicol: width === 'multicol', columnCount });
+      renderTable(wrap, { ...tableOpts, mode: 'full', multicol: width === 'multicol', narrow: width === 'narrow', columnCount });
       restoreFocus(main, chipFocus);
       reopenLevelList();
     } else {

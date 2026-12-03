@@ -87,6 +87,14 @@
 }
 .user-pick .chip:hover { opacity: 0.75; }
 .user-pick .chip[aria-pressed="true"] { opacity: 1; border-color: var(--fg); }
+/* Narrow (table.js opts.narrow): the Owner and Assignee cells are slimmer
+   than a row of three chips, so the open picker keeps the room a full-width
+   cell gives it (136px less the padding: the same users get chips, the same
+   get the dropdown) and, when that is more than the cell has, lies over the
+   next cell on a backing of its own (cells.js marks it "over"). */
+.table.items.narrow .row > div:has(> .user-pick) { overflow: visible; }
+.table.items.narrow .user-pick { flex: 0 0 auto; width: max-content; max-width: 120px; }
+.user-pick.over { position: relative; z-index: 1; background: var(--bg); border-radius: 10px; box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--border-strong); }
 
 /* ---------- expanded row: description + dependencies ---------- */
 .desc-main { width: 100%; min-width: 0; }

@@ -218,7 +218,7 @@ parent while tasks are grouped.  The Timeline beside the nested table is framed 
 each group are outlined separately and nothing is drawn across the gaps.
 
 "Wide / Narrow / Columns" chooses the table's width (a per-user preference, Table view only): the whole window,
-a capped width, or several columns: when the window is wide enough for two or more copies of the table (each at
+a capped width (where the Owner and Assignee columns are slimmer, leaving the titles more of it), or several columns: when the window is wide enough for two or more copies of the table (each at
 least the minimum width of the visible columns plus some slack), the rows continue in a second, third, ... column
 beside the first, as many as fit, or the number the user picks beside the choice (2 to 6: the table's column widths
 are scaled down to make room, to no less than about 60% of normal; past that, as many as fit).  Each column has its own header row (they stay under the title bar together),

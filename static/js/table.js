@@ -21,6 +21,9 @@
 //   opts.multicol  true: on a window wide enough for more than one copy of
 //                  the table, the rows continue in further columns beside
 //                  the first (full table only; see "Several columns" below)
+//   opts.narrow    true: the Narrow width choice (the page caps the table's
+//                  width): Owner and Assignee are slimmer, which leaves
+//                  the titles more of the capped width (columns.js)
 //   opts.columnCount  'auto' (as many columns as fit comfortably) or a number
 //                  of columns, honoured by squeezing the columns' widths
 //                  down to MIN_SCALE of normal; beyond that, as many as fit
@@ -522,6 +525,7 @@ export function renderTable(container, opts) {
   // Several columns: only the full table. `fit` is how many the container
   // has room for.
   const wantCols = !!opts.multicol && mode === 'full';
+  const narrow = !!opts.narrow && !wantCols && mode === 'full'; // one or the other: both are the Width choice
   const fit = wantCols ? tableColumnCount(container, columns, mode, flat, opts.columnCount) : 1;
 
   // Tints: when tasks take their parent's colour, parents and tasks mix it
@@ -560,12 +564,12 @@ export function renderTable(container, opts) {
   const multi = ncols > 1;
 
   const table = el('div', {
-    class: `table items ${mode === 'title-only' ? 'title-only' : ''} ${flat ? 'flat' : ''} ${order.sorting ? 'sorted' : ''} ${multi ? 'multicol' : ''}`,
+    class: `table items ${mode === 'title-only' ? 'title-only' : ''} ${flat ? 'flat' : ''} ${order.sorting ? 'sorted' : ''} ${multi ? 'multicol' : ''} ${narrow ? 'narrow' : ''}`,
     dataset: { columns: columns.join(' '), tableCols: ncols },
   });
   // A fixed number of columns squeezes the grid to fit (scale < 1).
   const scale = multi ? columnScale(container, columns, mode, flat, ncols) : 1;
-  table.style.setProperty('--cols', scale < 1 ? scaleTemplate(columns, mode, flat, scale) : gridTemplate(columns, mode, flat));
+  table.style.setProperty('--cols', scale < 1 ? scaleTemplate(columns, mode, flat, scale) : gridTemplate(columns, mode, flat, narrow));
   if (scale < 1) table.dataset.tableScale = scale.toFixed(2);
   // Rows go into `sink`: the table itself, or (several columns) the current
   // unbreakable group of the body.

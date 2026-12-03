@@ -2,7 +2,7 @@
 //
 //   COLUMNS                      ordered column definitions
 //   visibleColumns(mode, flat, hidden) -> [name...] of the columns to render
-//   gridTemplate(cols, flat)     the grid-template-columns value for them
+//   gridTemplate(cols, mode, flat, narrow)  the grid-template-columns value for them
 //   minTableWidth(cols, mode, flat)  the least width (px) they can be drawn in
 //   scaleTemplate(cols, mode, flat, k)  the template with every px width scaled by k
 //   renderColumnsMenu(slot, ctx) ctx = { hidden (Set), flat, enabled, setHidden(names) }
@@ -21,6 +21,10 @@ import { el } from './util.js';
 import { icon } from './icons.js';
 
 // name -> { label, width, flat (width in Flat), title-only presence, hidable }
+// narrowWidth: the width under the Narrow width choice, where the table is
+// capped and the room is better spent on the titles: Owner and Assignee
+// shrink to little more than their header and a chip (the open picker lies
+// over the next cell when it needs more, see edit.css .user-pick).
 export const COLUMNS = [
   { name: 'collapse', width: '28px', titleOnly: true, nestedOnly: true },
   { name: 'pkey', label: 'Ongoing / Project key', width: '72px', flatOnly: true, titleOnly: true, group: 'parent' },
@@ -28,8 +32,8 @@ export const COLUMNS = [
   { name: 'ptitle', label: 'Ongoing / Project', width: 'minmax(150px, 0.8fr)', titleOnlyWidth: 'minmax(140px, 0.8fr)', flatOnly: true, titleOnly: true, group: 'parent' },
   { name: 'title', label: 'Title', width: 'minmax(220px, 1fr)', flatWidth: 'minmax(200px, 1.2fr)', titleOnlyWidth: 'minmax(200px, 1fr)', flatTitleOnlyWidth: 'minmax(180px, 1.2fr)', titleOnly: true },
   { name: 'status', label: 'Status', width: '110px', hidable: true },
-  { name: 'owner', label: 'Owner', width: '136px', hidable: true },
-  { name: 'assignee', label: 'Assignee', width: '136px', hidable: true },
+  { name: 'owner', label: 'Owner', width: '136px', narrowWidth: '96px', hidable: true },
+  { name: 'assignee', label: 'Assignee', width: '136px', narrowWidth: '96px', hidable: true },
   { name: 'start', label: 'Start', width: '150px', hidable: true },
   { name: 'end', label: 'End', width: '150px', hidable: true },
   { name: 'importance', label: 'Importance', width: '44px', hidable: true },
@@ -66,9 +70,10 @@ export function visibleColumns(mode, flat, hidden) {
   }).map((c) => c.name);
 }
 
-export function gridTemplate(names, mode, flat) {
+export function gridTemplate(names, mode, flat, narrow = false) {
   return names.map((n) => {
     const c = COLUMNS.find((x) => x.name === n);
+    if (narrow && c.narrowWidth) return c.narrowWidth;
     if (mode === 'title-only' && flat && c.flatTitleOnlyWidth) return c.flatTitleOnlyWidth;
     if (mode === 'title-only' && c.titleOnlyWidth) return c.titleOnlyWidth;
     if (flat && c.flatWidth) return c.flatWidth;

@@ -47,6 +47,63 @@ test('Nested/Flat and Wide/Narrow/Columns are icon groups like the view switch',
   await expect(page.locator('.table-wrap')).not.toHaveClass(/constrained/);
 });
 
+test('Narrow slims the Owner and Assignee columns and gives the room to the titles; the picker still shows its chips', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await page.goto('/#/all');
+  const widths = () => page.locator('.table.items').evaluate((t) => {
+    const names = t.dataset.columns.split(' ');
+    const cells = [...t.querySelector('.row.task').children].map((c) => Math.round(c.getBoundingClientRect().width));
+    return { ...Object.fromEntries(names.map((n, i) => [n, cells[i]])), table: Math.round(t.getBoundingClientRect().width), wrap: Math.round(t.parentElement.getBoundingClientRect().width) };
+  });
+  for (const layout of ['nested', 'flat']) {
+    await page.locator(`#btn-${layout}`).click();
+    await page.locator('#btn-wide').click();
+    await expect(page.locator('.table.items')).not.toHaveClass(/narrow/);
+    const wide = await widths();
+    expect(wide.owner).toBe(136);
+    expect(wide.assignee).toBe(136);
+    await page.locator('#btn-narrow').click();
+    await expect(page.locator('.table.items')).toHaveClass(/narrow/);
+    const narrow = await widths();
+    expect(narrow.owner).toBe(96);
+    expect(narrow.assignee).toBe(96);
+    // The table keeps to the capped width (in Flat it used to need 46px more), and the title has
+    // more than the minimum it had there before (328px of the 1500 in Nested, 200px in Flat).
+    expect(narrow.wrap).toBe(1500);
+    expect(narrow.table).toBe(1500);
+    expect(narrow.title).toBeGreaterThanOrEqual(layout === 'flat' ? 230 : 408);
+    for (const [name, other] of [['Status', 'Owner'], ['Owner', 'Assignee'], ['Assignee', 'Start']]) { // the headers still fit
+      const h = page.locator('.row.header > div', { hasText: new RegExp(`^${name}$`) });
+      expect(await h.evaluate((e) => e.scrollWidth <= e.clientWidth), `${name} beside ${other}`).toBe(true);
+    }
+  }
+  // Three users' chips are wider than the slim cell: the picker lies over the next cell instead of
+  // turning into the dropdown, every chip in full view and clickable.
+  const row = page.locator('.row.task', { hasText: 'Clean gutters' });
+  await row.locator('.chip-pick[data-name=owner]').click();
+  const pick = row.locator('.user-pick[data-name=owner]');
+  await expect(pick).toHaveClass(/over/);
+  await expect(pick.locator('.chip')).toHaveCount(3);
+  await expect(row.locator('select[name=owner]')).toHaveCount(0);
+  const hit = await pick.locator('.chip').evaluateAll((chips) => chips.map((c) => {
+    const r = c.getBoundingClientRect();
+    return [[r.left + 2, r.top + r.height / 2], [r.right - 2, r.top + r.height / 2]].every(([x, y]) => c.contains(document.elementFromPoint(x, y)));
+  }));
+  expect(hit).toEqual([true, true, true]);
+  const cell = await pick.locator('xpath=..').boundingBox(), box = await pick.boundingBox();
+  expect(box.x + box.width).toBeGreaterThan(cell.x + cell.width); // past the cell's edge
+  await pick.locator('.chip', { hasText: 'Sam' }).click();
+  await expect(row.locator('.chip-pick[data-name=owner]')).toHaveText('Sam');
+  await row.locator('.chip-pick[data-name=owner]').click();
+  await row.locator('.user-pick[data-name=owner] .chip', { hasText: 'Eva' }).click(); // as it was
+  await expect(row.locator('.chip-pick[data-name=owner]')).toHaveText('Eva');
+  // Wide: the chips fit their cell, so nothing lies over the next one.
+  await page.locator('#btn-wide').click();
+  await row.locator('.chip-pick[data-name=owner]').click();
+  await expect(row.locator('.user-pick[data-name=owner]')).not.toHaveClass(/over/);
+  await page.keyboard.press('Escape');
+});
+
 test('the Columns panel opens right under its button', async ({ page }) => {
   await page.goto('/#/all');
   await page.locator('#btn-columns').click();
