@@ -1,4 +1,4 @@
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, expectTemplate, filterStatuses } from '../fixtures.js';
 
 const weekday = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d).getDay(); };
 
@@ -21,11 +21,13 @@ test('settings page hosts the users list and the old #/users route still works',
   await expect(page.locator('main.page-settings .settings-page')).toBeVisible();
   await page.goBack();
   await expect(page.locator('.row.parent').first()).toBeVisible();
-  // The filter templates sit beside the Filters button and toggle the
-  // filters: Backlog joins the Active template that is on by default.
-  await page.locator('.search-preset[data-preset=backlog]').click();
-  await expect(page.locator('.search-preset.active')).toHaveCount(2);
-  await expect(page.locator('.search-preset[data-preset=backlog]')).toHaveAttribute('aria-pressed', 'true');
+  // The filters are the Filters panel's (the Active, Backlog and Ideas
+  // buttons that stood beside it are gone): the backlog joins the open work
+  // that shows by default.
+  await expect(page.locator('.search-preset')).toHaveCount(0);
+  await expectTemplate(page, 'active');
+  await filterStatuses(page, ['backlog', 'todo', 'in-progress', 'validating'], { closedWithin: 14 });
+  await expect(page.locator('.row.task', { hasText: 'Service lawnmower' })).toBeVisible();
   await expect(page.locator('#btn-filters .search-badge')).toHaveText('1'); // status
 });
 

@@ -19,9 +19,6 @@ registerIcons({
   // Show / hide the tasks of every Ongoing and Project (the carets on parent rows).
   'expand-parents': '<path d="M2.5 4l2.5 2.5L7.5 4"/><path d="M9.5 5h4.5M6 9.5h8M6 13.5h8"/>',
   'collapse-parents': '<path d="M3.5 3l2.5 2.5L3.5 8"/><path d="M9 5h5M9 9.5h5M9 13.5h5"/>',
-  active: '<path d="M4 2.5l9 5.5-9 5.5z" fill="currentColor" stroke="none"/>',
-  backlog: '<path d="M5 4h9M5 8h9M5 12h9"/><circle cx="2.2" cy="4" r="0.9" fill="currentColor" stroke="none"/><circle cx="2.2" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="2.2" cy="12" r="0.9" fill="currentColor" stroke="none"/>',
-  ideas: '<path d="M8 1.5a4.3 4.3 0 0 0-2.4 7.9V11h4.8V9.4A4.3 4.3 0 0 0 8 1.5z"/><path d="M6.2 13.2h3.6M7 15h2"/>',
   clear: '<circle cx="8" cy="8" r="6.3"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/>',
   columns: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.2"/><path d="M6 2.5v11M10 2.5v11"/>',
   // Layout: nested (parent rows with indented tasks) or flat (equal rows).
@@ -52,12 +49,3 @@ registerIcons({
   // The scratch pad's button: a sheet of notes.
   scratch: '<rect x="2.5" y="1.5" width="11" height="13" rx="1.2"/><path d="M5.5 5.5h5M5.5 8.5h5M5.5 11.5h3"/>',
 });
-
-/** "+N" / "+P": the key prefix of the type being created. */
-export function keyGlyph(prefix) {
-  const span = document.createElement('span');
-  span.className = 'key-glyph';
-  span.setAttribute('aria-hidden', 'true');
-  span.textContent = `+${prefix}`;
-  return span;
-}

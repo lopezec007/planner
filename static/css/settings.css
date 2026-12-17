@@ -1,12 +1,10 @@
 /* styles for the Settings page (see js/settings.js, js/users.js): Burrow's
    sections, hints, tables and chips (base.css), with the rows of controls
    that are Planner's own. */
-/* The page starts with a heading, not a pinned header band: it clears the
-   strip under the title bar itself (base.css main::before). */
-.settings-page { padding-top: calc(1px + var(--gap-overlap)); max-width: 1100px; }
+.settings-page { max-width: 1100px; }
 .settings-page .hint { max-width: 860px; line-height: 1.45; }
-/* A section opened by its address (#/settings?section=users) stops under the title bar. */
-.settings-section { scroll-margin-top: calc(var(--topbar-h, 48px) + var(--page-gap)); }
+/* A section opened by its address (#/settings?section=users) stops under the title bar, the page's gap below it. */
+.settings-section { scroll-margin-top: var(--page-gap); }
 .settings-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
 .settings-row > label { min-width: 150px; font-weight: 500; }
 .settings-row input[type="color"] { width: 44px; height: 28px; padding: 2px; }

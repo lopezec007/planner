@@ -1,4 +1,4 @@
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, expectTemplate, expectStatuses } from '../fixtures.js';
 
 // The Validating status: work that is finished but still being checked. It
 // behaves like In-Progress everywhere: open (not closed), shown by the
@@ -15,9 +15,9 @@ test('Validating is a status like In-Progress: selectable, open, and part of the
   const waiting = await (await request.post('/api/items', { data: { type: 'task', parent_id: maint.id, title: 'E2E Waits on validating', status: 'todo' } })).json();
   expect((await request.post('/api/dependencies', { data: { blocker_id: created.id, blocked_id: waiting.id } })).ok()).toBeTruthy();
   try {
-    // The default view is the Active template, and it shows the task.
+    // The filters a user starts with show the task.
     await page.goto('/');
-    await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('aria-pressed', 'true');
+    await expectTemplate(page, 'active');
     const row = page.locator(`.row.task[data-id="${created.id}"]`);
     await expect(row).toBeVisible();
     await expect(row).not.toHaveClass(/closed/);
@@ -33,19 +33,19 @@ test('Validating is a status like In-Progress: selectable, open, and part of the
     await expect(page.locator(`.row.task[data-id="${waiting.id}"]`)).toHaveClass(/blocked/);
     // The status menu lists it between In-Progress and Done, on every row.
     expect(await row.locator('select[name=status] option').allTextContents()).toEqual(['Idea', 'Backlog', 'To-Do', 'In-Progress', 'Validating', 'Done', 'Cancelled']);
-    // The Filters panel has its chip, lit as part of Active.
+    // The Filters panel has its chip, lit to start with.
     await page.locator('#btn-filters').click();
     const chip = page.locator('#search-panel [data-search-key="status:validating"]');
     await expect(chip).toHaveText('Validating');
     await expect(chip).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#search-panel [data-search-key="status:in-progress"]')).toHaveAttribute('aria-pressed', 'true');
-    // Without it the row goes and Active is no longer the lit template; back again.
+    // Without it the row goes; back again.
     await chip.click();
     await expect(row).toHaveCount(0);
-    await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('aria-pressed', 'false');
+    await expectStatuses(page, ['todo', 'in-progress']);
     await page.locator('#search-panel [data-search-key="status:validating"]').click();
     await expect(row).toBeVisible();
-    await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('aria-pressed', 'true');
+    await expectTemplate(page, 'active');
     await page.keyboard.press('Escape');
     // Backlog alone does not show it.
     await page.goto('/#/backlog');

@@ -53,8 +53,8 @@
   outline: none;
 }
 
-/* filter templates beside the Filters button */
-.search-presets button { padding: 4px 7px; }
+/* Ongoing / Project: Burrow's filter button with a checklist (base.css .multi-btn). */
+.search-parents .multi-btn { align-self: flex-start; max-width: 100%; }
 .search-recent { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; color: var(--fg-muted); font-size: 12px; }
 .search-recent input { width: 56px; padding: 2px 4px; font-size: 12px; }
 .search-check { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; }

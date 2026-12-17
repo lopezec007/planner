@@ -57,17 +57,22 @@ function createBody(d) {
   return body;
 }
 
+let creating = false; // a create is on its way: a second Enter or click waits for its answer
+
 /** Create the draft if it has a title; returns true when created. */
 export async function commitNew(ctx) {
   const d = draft.item;
-  if (!d) return false;
+  if (!d || creating) return false;
   if (!d.title.trim()) { toast('A title is required.'); return false; }
+  creating = true;
   try {
     const created = await api.createItem(createBody(d));
     pin(created.id); // keep it visible even if the current filters would hide it
   } catch (e) {
     toast(e.message);
     return false;
+  } finally {
+    creating = false;
   }
   discardNew();
   await ctx.onChanged();

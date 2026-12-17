@@ -46,7 +46,7 @@ test('served under /planner/, every request stays under it and nothing fails: pa
   }
   // Moving between pages by the title bar's own links stays inside too, and
   // so do the addresses of earlier versions.
-  await page.locator('#nav a', { hasText: 'Timeline' }).click();
+  await page.locator('#nav a[href="#/timeline"]').click();
   await expect(page.locator('.timeline-canvas')).toBeVisible();
   await page.locator('#btn-settings').click();
   await expect(page.locator('.settings-page')).toBeVisible();

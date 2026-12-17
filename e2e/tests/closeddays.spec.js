@@ -1,13 +1,15 @@
-import { test, expect, prefsOf, resetPrefs } from '../fixtures.js';
+import { test, expect, prefsOf, resetPrefs, expectTemplate, expectStatuses, filterStatuses } from '../fixtures.js';
 
 // "Keep done and cancelled items for N days" (Settings, General): how long a
-// closed item stays in the Active view. The Active template follows the
-// setting; a number typed into the Filters panel is the user's own.
+// closed item stays in view. The filters a user starts with (the old Active
+// template, which #/active still sets) follow the setting; a number typed
+// into the Filters panel is the user's own. Whether the window follows the
+// setting shows in the "or closed within" box's tooltip.
 // Seed: "Fix fence post" (done) and "Choose backsplash" (cancelled) were
 // closed moments ago.
 
 const task = (page, title) => page.locator('.row.task', { hasText: title });
-const preset = (page, name) => page.locator(`.search-preset[data-preset=${name}]`);
+const FOLLOWS = /The number of days from Settings/;
 const days = (page) => page.locator('[data-search-key="recentDays"]');
 const setting = async (request) => (await (await request.get('/api/settings')).json()).closed_days;
 const openFilters = async (page) => { if (!(await page.locator('#search-panel').isVisible())) await page.locator('#btn-filters').click(); };
@@ -36,32 +38,32 @@ test('the setting is 14 days by default and is edited in Settings', async ({ pag
 
 test('the Active view keeps closed items for the configured number of days', async ({ page, request }) => {
   await page.goto('/#/active');
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
-  await expect(preset(page, 'active')).toHaveAttribute('title', /closed in the last 14 days/);
+  await expectTemplate(page, 'active');
+  await expect(days(page)).toHaveAttribute('title', FOLLOWS);
   await expect(task(page, 'Fix fence post')).toBeVisible();
   await expect(task(page, 'Choose backsplash')).toBeVisible();
   await openFilters(page);
   await expect(days(page)).toHaveValue('14');
   await page.keyboard.press('Escape');
 
-  // 0: closed items leave the Active view at once. This page hears of the change and redraws; Active stays lit.
+  // 0: closed items leave the view at once. This page hears of the change and redraws; the filters are the same.
   await request.patch('/api/settings', { data: { closed_days: '0' } });
   await expect(task(page, 'Fix fence post')).toHaveCount(0);
   await expect(task(page, 'Choose backsplash')).toHaveCount(0);
   await expect(task(page, 'Clean gutters')).toBeVisible();
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
-  await expect(preset(page, 'active')).toHaveAttribute('title', /^Active: To-Do, In-Progress and Validating items\./);
+  await expectTemplate(page, 'active');
   await openFilters(page);
   await expect(days(page)).toHaveValue('');
+  await expect(days(page)).toHaveAttribute('title', FOLLOWS);
   await page.keyboard.press('Escape');
 
   // Any other number brings them back, and the panel shows it; the stored filters follow after a reload too.
   await request.patch('/api/settings', { data: { closed_days: '3' } });
   await expect(task(page, 'Fix fence post')).toBeVisible();
-  await expect(preset(page, 'active')).toHaveAttribute('title', /closed in the last 3 days/);
+  await expect(days(page)).toHaveValue('3');
   await page.goto('/#/');
   await page.reload();
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'active');
   await openFilters(page);
   await expect(days(page)).toHaveValue('3');
 });
@@ -71,7 +73,8 @@ test('a number typed into the Filters panel is kept when the setting changes; th
   await openFilters(page);
   await days(page).fill('5');
   await days(page).press('Enter');
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'false'); // no longer the template
+  await expect(days(page)).toHaveValue('5');
+  await expect(days(page)).not.toHaveAttribute('title', FOLLOWS); // the user's own number now
   await request.patch('/api/settings', { data: { closed_days: '0' } });
   await page.goto('/#/');
   await page.reload();
@@ -87,16 +90,17 @@ test('a number typed into the Filters panel is kept when the setting changes; th
   await page.locator('#btn-history').click();
   await expect(task(page, 'Fix fence post')).toHaveCount(0);
 
-  // Typing the setting's value is the template again, and follows the setting from then on.
+  // Typing the setting's value follows the setting again from then on.
   await request.patch('/api/settings', { data: { closed_days: '9' } });
   await page.reload();
   await openFilters(page);
   await days(page).fill('9');
   await days(page).press('Enter');
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
+  await expect(days(page)).toHaveAttribute('title', FOLLOWS);
   await request.patch('/api/settings', { data: { closed_days: '0' } });
   await expect(task(page, 'Fix fence post')).toHaveCount(0);
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
+  await expect(days(page)).toHaveValue('');
+  await expect(days(page)).toHaveAttribute('title', FOLLOWS);
 });
 
 test('filters stored before the setting existed (Active with 14 days) follow it', async ({ page, request }) => {
@@ -107,17 +111,20 @@ test('filters stored before the setting existed (Active with 14 days) follow it'
   }) });
   await page.goto('/#/');
   await expect(task(page, 'Clean gutters')).toBeVisible();
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'active');
+  await expect(days(page)).toHaveAttribute('title', FOLLOWS);
   await expect(task(page, 'Fix fence post')).toHaveCount(0);
 });
 
 test('the stored filters carry the flag and are accepted by the server', async ({ page, request }) => {
   await page.goto('/#/backlog');
-  await expect(preset(page, 'backlog')).toHaveAttribute('aria-pressed', 'true');
-  await preset(page, 'active').click(); // Active + Backlog
+  await expectTemplate(page, 'backlog');
+  // Open work as well, with the setting's own number of days: the window follows the setting.
+  await filterStatuses(page, ['backlog', 'todo', 'in-progress', 'validating'], { closedWithin: 14 });
   await expect.poll(async () => JSON.parse((await prefsOf(request)).filters || '{}').recent_auto).toBe(true);
   await expect(page.locator('#toast')).toBeHidden(); // the save was not refused
   await request.patch('/api/settings', { data: { closed_days: '0' } });
   await expect(task(page, 'Fix fence post')).toHaveCount(0);
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
+  await expectStatuses(page, ['backlog', 'todo', 'in-progress', 'validating']);
+  await expect(days(page)).toHaveAttribute('title', FOLLOWS);
 });

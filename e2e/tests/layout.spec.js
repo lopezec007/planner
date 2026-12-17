@@ -1,4 +1,4 @@
-import { test, expect, confirm, openView } from '../fixtures.js';
+import { test, expect, confirm, openView, addRow } from '../fixtures.js';
 
 // Collapsible parents, the Flat layout, and undo (Ctrl+Z).
 
@@ -17,8 +17,8 @@ export async function dragRow(page, handle, target, { x = 200, y = 4 } = {}) {
   let t = await target.boundingBox();
   let h = await handle.boundingBox();
   const top = Math.min(t.y, h.y), bottom = Math.max(t.y + t.height, h.y + h.height);
-  if (top < bar + 8) { await page.evaluate((dy) => window.scrollBy(0, dy), top - bar - 40); }
-  else if (bottom > await page.evaluate(() => window.innerHeight)) { await page.evaluate((dy) => window.scrollBy(0, dy), bottom - await page.evaluate(() => window.innerHeight) + 40); }
+  if (top < bar + 8) { await page.evaluate((dy) => document.querySelector('main').scrollBy(0, dy), top - bar - 40); }
+  else if (bottom > await page.evaluate(() => window.innerHeight)) { await page.evaluate((dy) => document.querySelector('main').scrollBy(0, dy), bottom - await page.evaluate(() => window.innerHeight) + 40); }
   t = await target.boundingBox();
   h = await handle.boundingBox();
   await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
@@ -104,7 +104,7 @@ test('Ctrl+Z undoes edits, deletions, creations, reorders and dependency changes
   await page.keyboard.press('Control+z');
   await expect(page.locator('.row.task', { hasText: 'Review budget' })).toBeVisible();
   // Create a project, undo removes it.
-  await page.locator('#btn-new-project').click();
+  await addRow(page, 'project');
   await page.locator('input[name=title]').fill('Undo me');
   await page.locator('input[name=title]').press('Enter');
   await expect(page.locator('.row.parent', { hasText: 'Undo me' })).toBeVisible();
@@ -258,14 +258,14 @@ test('the title bar and the header row stay put while the page scrolls, in every
     header: document.querySelector('.row.header').getBoundingClientRect().top,
     axis: document.querySelector('.timeline-axis')?.getBoundingClientRect().top ?? null,
     z: Number(getComputedStyle(document.querySelector('.row.header')).zIndex),
-    scrollY: window.scrollY,
+    scrollY: document.querySelector('main').scrollTop,
   }));
   for (const layout of ['nested', 'flat']) {
     await page.locator(`#btn-${layout}`).click();
     for (const view of ['table', 'timeline', 'matrix']) {
       await openView(page, view);
       await expect(page.locator('.row[data-id]').first()).toBeVisible();
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => document.querySelector('main').scrollTo(0, 0));
       const rest = await edges();
       // The header rests in the page gap under the title bar (inside the
       // table's frame in Flat) and is pinned exactly there, so it does not
@@ -273,8 +273,8 @@ test('the title bar and the header row stay put while the page scrolls, in every
       // screen after a long one (the title bar once did, past one screen).
       expect(rest.header - rest.bar).toBeCloseTo(layout === 'flat' ? 13 : 12, 0);
       for (const dy of [5, 300, 5000]) {
-        await page.evaluate((dy) => window.scrollBy(0, dy), dy);
-        await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(rest.scrollY);
+        await page.evaluate((dy) => document.querySelector('main').scrollBy(0, dy), dy);
+        await expect.poll(() => page.evaluate(() => document.querySelector('main').scrollTop)).toBeGreaterThan(rest.scrollY);
         const e = await edges();
         expect(e.barTop).toBe(0);
         expect(e.bar).toBe(rest.bar);
@@ -294,15 +294,40 @@ test('the title bar and the header row stay put while the page scrolls, in every
   // The table is not a scroll container (that would pin the header to it, not the window).
   expect(await page.locator('.table').evaluate((e) => getComputedStyle(e).overflowX)).toBe('visible');
   // Rows scrolling through the gap between the title bar and the header are
-  // hidden under a strip in the page colour (main::before).
-  await page.evaluate(() => window.scrollTo(0, 300));
-  const gapHit = await page.evaluate(() => {
-    const bar = document.querySelector('.topbar').getBoundingClientRect();
-    const hit = document.elementFromPoint(bar.left + 300, bar.bottom + 6);
-    return hit ? `${hit.tagName.toLowerCase()}${hit.id ? '#' + hit.id : ''}.${hit.className}` : null;
-  });
-  expect(gapHit).toBe('main#main.page-table'); // the strip is main's own pseudo-element: nothing else is hit there
-  await page.evaluate(() => window.scrollTo(0, 0));
+  // hidden there: the gap stays one colour, the page's, all the way across
+  // (the pinned header covers it itself; in the Timeline the axis does too).
+  const gapColours = async () => {
+    const m = await page.evaluate(() => ({
+      bar: document.querySelector('.topbar').getBoundingClientRect().bottom,
+      top: Math.min(...[...document.querySelectorAll('.row.header, .timeline-frame.axis')].map((e) => e.getBoundingClientRect().top)),
+    }));
+    // Down to where the header's shadow begins (Firefox draws a faint last row of it, 5px above the header).
+    const png = await page.screenshot({ clip: { x: 0, y: m.bar + 1, width: 1500, height: m.top - 6 - m.bar - 1 }, animations: 'disabled', caret: 'hide' });
+    return page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const img = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(img.width, img.height);
+      const g = canvas.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, img.width, img.height).data;
+      const seen = new Set();
+      for (let i = 0; i < d.length; i += 4) seen.add(`${d[i]},${d[i + 1]},${d[i + 2]}`);
+      return seen.size;
+    }, png.toString('base64'));
+  };
+  for (const [view, layout] of [['table', 'nested'], ['table', 'flat'], ['timeline', 'nested'], ['timeline', 'flat'], ['matrix', 'nested']]) {
+    await page.locator(`#btn-${layout}`).click();
+    await openView(page, view);
+    await expect(page.locator('.row[data-id]').first()).toBeVisible();
+    for (const y of [0, 7, 150, 300]) {
+      await page.evaluate((y) => document.querySelector('main').scrollTo(0, y), y);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect(await gapColours(), `${view} ${layout} scrolled ${y}`).toBe(1);
+    }
+  }
+  await page.locator('#btn-nested').click();
+  await openView(page, 'table');
+  await page.evaluate(() => document.querySelector('main').scrollTo(0, 0));
 });
 
 test('the carets, buttons and drag handle sit in the first and last columns', async ({ page, request }) => {
@@ -358,4 +383,62 @@ test('the carets, buttons and drag handle sit in the first and last columns', as
   await page.waitForTimeout(350);
   await page.keyboard.press('Control+z');
   await expect.poll(order).toEqual(before);
+});
+
+test('the table keeps its right border and a margin beside it on smaller screens', async ({ browser }) => {
+  // A 14" laptop at 2880x1800 scaled 200% is a 1440x900 window. The table
+  // once could not be narrower than that (Flat: wider), so its right border
+  // lay at or past the window's edge; now the columns give up their spare
+  // room first, and when the table still runs past the window the page
+  // scrolls sideways to its border with the page's margin after it.
+  const ctx = await browser.newContext({ baseURL: process.env.PLANNER_E2E_BASE, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  const edge = () => page.evaluate(() => {
+    const main = document.querySelector('main');
+    // The frame is the table's own in Flat, each row's in Nested.
+    const table = document.querySelector('.table.items'), row = document.querySelector('.row.task');
+    const t = table.getBoundingClientRect(), r = row.getBoundingClientRect();
+    const title = row.querySelector('.title').getBoundingClientRect();
+    return { left: Math.min(t.left, r.left), right: Math.max(t.right, r.right), view: main.getBoundingClientRect().left + main.clientWidth,
+      over: main.scrollWidth - main.clientWidth, x: main.scrollLeft, title: title.width,
+      border: getComputedStyle(table.classList.contains('flat') ? table : row).borderRightWidth };
+  });
+  const scrollRight = () => page.evaluate(() => { const m = document.querySelector('main'); m.scrollLeft = m.scrollWidth; });
+  try {
+    await page.goto('/#/all');
+    await expect(page.locator('.row.task', { hasText: 'Clean gutters' })).toBeVisible();
+    for (const layout of ['nested', 'flat']) {
+      await page.locator(`#btn-${layout}`).click();
+      await expect(page.locator(`.table.items${layout === 'flat' ? '.flat' : ':not(.flat)'}`)).toBeVisible();
+      // 1440px: the whole table is in the window, the same margin on both sides, nothing to scroll.
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const fit = await edge();
+      expect(fit.over, `${layout} 1440`).toBe(0);
+      expect(fit.border).toBe('1px');
+      expect(fit.view - fit.right, `${layout} 1440`).toBeGreaterThanOrEqual(15.5);
+      expect(Math.abs((fit.view - fit.right) - fit.left), `${layout} 1440`).toBeLessThan(1.5);
+      expect(fit.title).toBeGreaterThanOrEqual(130); // no title column under its least width (columns.js)
+      // Narrower still: the page scrolls sideways, and ends at the border with the margin after it.
+      for (const width of [1100, 700]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect.poll(async () => (await edge()).over, `${layout} ${width}`).toBeGreaterThan(0);
+        await scrollRight();
+        const end = await edge();
+        expect(end.x).toBeGreaterThan(0);
+        expect(end.view - end.right, `${layout} ${width}`).toBeGreaterThanOrEqual(15.5);
+        expect(end.view - end.right, `${layout} ${width}`).toBeLessThanOrEqual(16.5);
+        await page.evaluate(() => { document.querySelector('main').scrollLeft = 0; });
+      }
+    }
+    // A wide window is as before: the columns at their full widths.
+    await page.locator('#btn-nested').click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const status = () => page.locator('.row.task select[name=status]').first().evaluate((e) => e.parentElement.getBoundingClientRect().width);
+    const squeezed = await status();
+    await page.setViewportSize({ width: 1900, height: 900 });
+    expect((await edge()).over).toBe(0);
+    expect(await status()).toBeGreaterThanOrEqual(squeezed);
+  } finally {
+    await ctx.close();
+  }
 });

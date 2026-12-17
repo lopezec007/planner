@@ -27,13 +27,13 @@
 body.tasks-by-parent { --tint-parent: 34%; --tint-task: 9%; }
 
 /* ---------- the title bar's controls ----------
-   The items' pages have more controls than fit beside the navigation on
-   most windows, so below a very wide one they get the line under it to
-   themselves (as every Burrow app's do on a narrow window, see base.css). */
-@media (max-width: 1699px) {
-  body[data-app="planner"]:not([data-page="settings"]) .toolbar { order: 1; flex-basis: 100%; }
-  body[data-app="planner"]:not([data-page="settings"]) .version { margin-left: auto; }
-}
+   Where the controls go (beside the pages, or on a line of their own when
+   they do not fit there) is the shell's to decide, by measuring (base.css
+   .topbar); only what they look like is said here. */
+/* The three views in the navigation are icons (app.js viewIcons): the words
+   are in each link's aria-label and tooltip. */
+.nav a.nav-icon { padding: 4px 10px; }
+.nav a.nav-icon .icon { display: block; }
 /* Icon-only buttons (see js/icons.js): the words live in aria-label and the
    mouseover title. All the same size, as the icon buttons of every app. */
 .toolbar button:has(> .icon) { min-width: 32px; padding: 0 7px; }
@@ -48,35 +48,42 @@ body.tasks-by-parent { --tint-parent: 34%; --tint-task: 9%; }
   font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
   background: var(--accent); color: var(--accent-fg);
 }
-.key-glyph { font-family: var(--mono); font-weight: 700; font-size: 13px; letter-spacing: 0.02em; }
-.toolbar button.primary .key-glyph { color: var(--accent-fg); }
+/* New (pages/items.js): the plus and the word; its menu is Burrow's. */
+.toolbar #btn-new { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px 0 8px; font-weight: 600; }
+/* How many items match the search and the filters, before the effort total. */
+.toolbar .count-slot { display: flex; align-items: center; white-space: nowrap; }
+.toolbar .count-slot:has(> [hidden]) { display: none; }
 /* The tick beside the name. */
 .brand .brand-tick { border-radius: 4px; }
 
-/* The gap between the title bar and the content (--page-gap) is a sticky
-   strip in the page colour (base.css main::before): the table's header row
-   (and the Timeline axis level with it) pin at their resting position, so
-   they never move while the page scrolls, and rows passing through the gap
-   are hidden under the strip. The strip (8) is above row content and the
-   Timeline group frames (6), and below the things pinned level with its
-   bottom edge (the header row, the Timeline axis band and the Matrix panel,
-   9), the title bar (10) and menus and popovers (20+). */
+/* The gap between the title bar and the content (--page-gap) is <main>'s
+   padding, and <main> is what scrolls (base.css): the table's header row
+   (and the Timeline axis level with it) pin at their resting position, the
+   top of that padding's inside, so they never move while the page scrolls.
+   Rows passing through the gap above them are hidden by the pinned thing's
+   own cover in the page colour (base.css .row.header::after; .table-head
+   below; timeline.css .timeline-axis). Row content and the Timeline group
+   frames (6) lie below the things pinned (the header row, the Timeline axis
+   band and the Matrix panel, 9), the title bar (10) and menus and popovers
+   (20+). */
 
 
 /* ---------- split layout for timeline / matrix ---------- */
 .split { display: flex; gap: 16px; align-items: flex-start; }
 .split .table-wrap { flex: 0 0 auto; min-width: 320px; max-width: 45%; }
 .split .panel { flex: 1 1 auto; min-width: 0; position: relative; }
-/* The Matrix panel keeps its place in the viewport while the list scrolls
-   (above the gap strip, see main::before). */
-.split .panel.sticky { position: sticky; top: calc(var(--topbar-h, 48px) + var(--page-gap)); z-index: 9; }
+/* The Matrix panel keeps its place while the list scrolls: pinned where the
+   page starts, the gap under the title bar. */
+.split .panel.sticky { position: sticky; top: 0; z-index: 9; }
 
 /* ---------- hierarchical table (.table.items) ----------
    One grid template for every row so the shared columns line up across
    parents and tasks. Task key and title cells are indented via padding.
    The table is not a scroll container (that would pin the sticky header to
-   the table instead of the window): it grows to its columns' minimum width
-   and the page scrolls sideways on a narrow window. Flat is one framed
+   the table instead of the page): its columns give up their slack as the
+   window narrows (columns.js, the `min` widths), and below their minimum
+   width the page (<main>) scrolls sideways, to the table's right edge and
+   the page's margin after it. Flat is one framed
    table, as every Burrow table is (base.css .table); Nested has no frame of
    its own: the header and each Ongoing/Project with its tasks are framed
    separately, see below. */
@@ -84,6 +91,24 @@ body.tasks-by-parent { --tint-parent: 34%; --tint-task: 9%; }
   --cols: 28px 92px minmax(220px, 1fr) 110px 136px 136px 150px 150px 44px 44px 76px 80px 124px;
   --indent: 26px;
 }
+/* A table that cannot be as narrow as the window scrolls the page sideways,
+   and what comes into view at the end is its right edge with the page's
+   margin after it. <main>'s own padding ends where the window does and is
+   not repeated after what overflows it (the table's right border used to be
+   flush with the window's edge there, or 1px beyond it and gone). So the
+   wrapper is never narrower than its table, and carries the margin itself:
+   a spacer that reaches as far past the wrapper as <main>'s padding is
+   wide, which lies in that padding while the table fits and is the end of
+   the scroll when it does not. (Not while the table is in several columns:
+   those are counted from the wrapper's width, table.js, which has to follow
+   the window's for that; they give way to the one table before they would
+   overflow.) */
+main > .slot > .table-wrap { position: relative; }
+main > .slot > .table-wrap:not(:has(> .table.multicol)) { min-width: min-content; }
+main > .slot > .table-wrap::after {
+  content: ''; position: absolute; left: 100%; top: 0; width: 16px; height: 1px; visibility: hidden; pointer-events: none;
+}
+@media (max-width: 720px) { main > .slot > .table-wrap::after { width: 10px; } }
 .table.items:not(.flat) { border: none; border-radius: 0; }
 .table.items:not(.flat) > .empty { border: 1px solid var(--border); border-radius: var(--radius); margin-top: 6px; }
 .table.items.title-only { --cols: 28px 92px minmax(200px, 1fr); }
@@ -107,13 +132,19 @@ body.tasks-by-parent { --tint-parent: 34%; --tint-task: 9%; }
    of columns (set inline); the gap matches COL_GAP in table.js. */
 .table.items.multicol { --col-gap: 16px; width: 100%; min-width: 0; }
 /* The strip of headers pins where a single header row would (the page gap
-   under the title bar, above the gap strip; see .row.header), each copy
-   keeping its own frame and backing. */
+   under the title bar; see .row.header), each copy keeping its own frame
+   and backing. Each copy covers the gap above itself (base.css
+   .row.header::after); the strip covers it between the copies, where Flat's
+   rule between the columns would otherwise show on its way up. */
 .table.items.multicol > .table-head {
   display: flex; gap: var(--col-gap);
-  position: sticky; top: calc(var(--topbar-h, 48px) + var(--page-gap)); z-index: 9;
+  position: sticky; top: 0; z-index: 9;
 }
-.table.items.multicol.flat > .table-head { top: calc(var(--topbar-h, 48px) + var(--page-gap) + 1px); }
+.table.items.multicol.flat > .table-head { top: 1px; }
+.table.items.multicol > .table-head::before {
+  content: ''; position: absolute; left: 0; right: 0; top: calc(-5px - var(--page-gap)); bottom: 0;
+  z-index: -3; background: var(--bg); pointer-events: none;
+}
 /* relative, not static: each copy's ::before frame must size to that copy, not to the strip */
 .table.items.multicol > .table-head > .row.header { flex: 1 1 0; min-width: 0; position: relative; top: auto; }
 .table.items.multicol > .table-body { column-count: var(--table-cols, 2); column-gap: var(--col-gap); }
@@ -169,7 +200,7 @@ body.tasks-by-parent { --tint-parent: 34%; --tint-task: 9%; }
 /* The header row is Burrow's pinned band (base.css .row.header). Nested: it
    is not inside a table frame, so it pins 1px higher, and it keeps a
    transparent border so its cells line up with the framed rows below. */
-.table.items:not(.flat) .row.header { top: calc(var(--topbar-h, 48px) + var(--page-gap)); }
+.table.items:not(.flat) .row.header { top: 0; }
 /* A detail row being edited keeps its colour under the pointer. */
 .table.items .row.description.kind-parent.edit-detail:hover { background: color-mix(in srgb, var(--row-color, transparent) var(--tint-parent), var(--bg)); }
 .table.items .row.description.kind-task.edit-detail:hover { background: color-mix(in srgb, var(--row-color) var(--tint-task), var(--bg)); }

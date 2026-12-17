@@ -2,7 +2,7 @@
 // under _ui/): the same in every app. These tests are about how Planner sits
 // in it: who the user is, what the bar holds, the views as its navigation,
 // and that the pages keep their shape under it at a desk and on a phone.
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, expectTemplate, resetPrefs } from '../fixtures.js';
 
 test('the title bar is Burrow\'s: the way home, the tick, the views, the version, the gear and the user', async ({ page, request }) => {
   const me = await (await request.get('/api/me')).json();
@@ -12,8 +12,8 @@ test('the title bar is Burrow\'s: the way home, the tick, the views, the version
   await expect(page).toHaveURL(/#\/table$/);
   await expect(page).toHaveTitle('Table · Planner');
   for (const id of ['#btn-burrow', '.brand', '#nav', '#toolbar', '#app-version', '#btn-settings', '#user-menu']) await expect(page.locator(`.topbar ${id}`), id).toBeAttached();
-  // Left to right on the first line; the views' own controls have the
-  // second line to themselves at this width (1500px).
+  // Left to right on one line: the views' own controls fit beside the
+  // navigation at this width (1500px).
   const first = ['#btn-burrow', '.brand', '#nav', '#app-version', '#btn-settings', '#user-menu'];
   const boxes = [];
   for (const id of first) {
@@ -24,14 +24,24 @@ test('the title bar is Burrow\'s: the way home, the tick, the views, the version
     expect(boxes[i].x, first[i]).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 1);
     expect(Math.abs((boxes[i].y + boxes[i].height / 2) - (boxes[0].y + boxes[0].height / 2)), first[i]).toBeLessThan(6);
   }
-  const tools = await page.locator('#toolbar #btn-new-ongoing').boundingBox();
-  expect(tools.y).toBeGreaterThan(boxes[0].y + boxes[0].height - 4);
-  expect((await page.locator('.topbar').boundingBox()).height).toBeLessThan(100);
+  const tools = await page.locator('#toolbar #btn-new').boundingBox();
+  expect(tools.x).toBeGreaterThan(boxes[2].x + boxes[2].width - 1); // after the navigation
+  expect(tools.x + tools.width).toBeLessThan(boxes[3].x);           // before the version
+  expect(Math.abs((tools.y + tools.height / 2) - (boxes[0].y + boxes[0].height / 2))).toBeLessThan(6);
+  await expect(page.locator('.topbar')).not.toHaveClass(/stacked|nav-below/);
+  expect((await page.locator('.topbar').boundingBox()).height).toBeLessThan(60);
   await expect(page.locator('.brand')).toHaveText('Planner');
   await expect(page.locator('.brand')).toHaveAttribute('title', /Ongoing work, projects and their tasks/);
   await expect(page.locator('.brand svg.brand-tick')).toBeVisible();
-  await expect(page.locator('#nav a')).toHaveText(['Table', 'Timeline', 'Matrix']);
-  await expect(page.locator('#nav a[aria-current="page"]')).toHaveText('Table');
+  // The views are icons in the navigation; their names are the links' labels and tooltips.
+  expect(await page.locator('#nav a').evaluateAll((as) => as.map((a) => a.getAttribute('aria-label')))).toEqual(['Table', 'Timeline', 'Matrix']);
+  for (const view of ['table', 'timeline', 'matrix']) {
+    const a = page.locator(`#nav a[href="#/${view}"]`);
+    await expect(a.locator(`svg.icon-${view}`)).toBeVisible();
+    await expect(a).toHaveText('');
+    await expect(a).toHaveAttribute('title', new RegExp(`^${view[0].toUpperCase()}${view.slice(1)}: `));
+  }
+  await expect(page.locator('#nav a[aria-current="page"]')).toHaveAttribute('aria-label', 'Table');
   await expect(page.locator('#app-version')).toHaveText(/^v\d+\.\d+\.\d+$/);
   await expect(page.locator('#app-version')).toHaveAttribute('title', /^Planner \d+\.\d+\.\d+, released \d{4}-\d\d-\d\d/);
   await expect(page.locator('#user-menu')).toHaveText('Evan');
@@ -44,7 +54,7 @@ test('the title bar is Burrow\'s: the way home, the tick, the views, the version
   // The shared look is the shared files': Planner sets none of their tokens.
   const fonts = await page.evaluate(() => [getComputedStyle(document.body).fontFamily, getComputedStyle(document.querySelector('.topbar')).position]);
   expect(fonts[0]).toMatch(/Noto Sans|system-ui|sans-serif/);
-  expect(fonts[1]).toBe('fixed');
+  expect(fonts[1]).toBe('relative'); // the first row of a page that does not scroll: <main> does
 
   // With no portal in front (development), the Burrow menu says so.
   await page.locator('#btn-burrow').click();
@@ -55,7 +65,8 @@ test('the title bar is Burrow\'s: the way home, the tick, the views, the version
   await openView(page, 'timeline');
   await expect(page).toHaveURL(/#\/timeline$/);
   await expect(page).toHaveTitle('Timeline · Planner');
-  await expect(page.locator('#nav a[aria-current="page"]')).toHaveText('Timeline');
+  await expect(page.locator('#nav a[aria-current="page"]')).toHaveAttribute('aria-label', 'Timeline');
+  await expect(page.locator('#nav a[aria-current="page"] svg.icon-timeline')).toBeVisible();
   await expect(page.locator('.timeline-canvas')).toBeVisible();
   await openView(page, 'matrix');
   await expect(page).toHaveURL(/#\/matrix$/);
@@ -81,13 +92,13 @@ test('the addresses of earlier versions still work', async ({ page }) => {
   // The filter routes set that filter and open the view used last.
   await page.goto('/#/ideas');
   await expect(page).toHaveURL(/#\/table$/);
-  await expect(page.locator('.search-preset[data-preset=ideas]')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'ideas');
   await expect(page.locator('.row.parent', { hasText: 'Solar panels' })).toBeVisible();
   await openView(page, 'matrix');
   // Typed while a view is on screen, one changes that view's filters where it stands.
   await page.goto('/#/backlog');
   await expect(page).toHaveURL(/#\/matrix$/);
-  await expect(page.locator('.search-preset[data-preset=backlog]')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'backlog');
   await expect(page.locator('#panel svg.matrix-plot')).toBeVisible();
   // A fresh load of one opens the view used last (the Matrix now).
   await page.goto('/#/settings');
@@ -107,8 +118,9 @@ test('the title bar stays put, and the table header pins just under it', async (
   await page.goto('/#/all');
   await expect(page.locator('.row.task', { hasText: 'Clean gutters' })).toBeVisible();
   const bar0 = await page.locator('.topbar').boundingBox();
+  await page.mouse.move(650, 300); // over the page: that is what scrolls, under a title bar that does not
   await page.mouse.wheel(0, 400);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  await expect.poll(() => page.evaluate(() => document.querySelector('main').scrollTop)).toBeGreaterThan(200);
   const bar = await page.locator('.topbar').boundingBox();
   expect(bar.y).toBe(0);
   expect(bar.height).toBe(bar0.height);
@@ -122,6 +134,47 @@ test('the title bar stays put, and the table header pins just under it', async (
     return !!at.closest('.row.header');
   });
   expect(covered).toBe(true);
+});
+
+test('opening a panel of the toolbar leaves the title bar as it was laid out', async ({ page }) => {
+  // The shell lays the bar out from what is in it, and the Filters, Sort,
+  // Columns and Colours panels are in it: a tall one once made controls that
+  // had a line of their own wrap beside the views instead, and a wide one
+  // must not send controls that fit beside the views to a line of their own.
+  const layout = () => page.evaluate(() => {
+    const bar = document.querySelector('.topbar'), tools = document.querySelector('#toolbar');
+    return `${bar.classList.contains('stacked') ? 'stacked' : 'one line'}, bar ${bar.offsetHeight}px, controls ${tools.offsetHeight}px`;
+  });
+  for (const [width, filters, want] of [[1500, '', /^one line, bar \d+px, controls 3\dpx$/], [1340, '{}', /^one line/], [1340, '', /^stacked, bar \d+px, controls 3\dpx$/], [1150, '', /^stacked, bar \d+px, controls 3\dpx$/]]) {
+    await resetPrefs(page.request, { filters });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/#/table');
+    await page.reload();
+    await expect(page.locator('.row.task').first()).toBeVisible();
+    const rest = await layout();
+    expect(rest, `${width}px at rest`).toMatch(want);
+    for (const id of ['btn-filters', 'btn-sort', 'btn-columns', 'btn-colors']) {
+      await page.locator(`#${id}`).click();
+      await expect(page.locator(`#${id}`)).toHaveAttribute('aria-expanded', 'true');
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect(await layout(), `${width}px with ${id} open`).toBe(rest);
+      if (id === 'btn-filters') {
+        // The panel hangs under its button, at the button's left edge.
+        const b = await page.locator('#btn-filters').boundingBox(), p = await page.locator('#search-panel').boundingBox();
+        expect(Math.abs(p.x - b.x)).toBeLessThan(1);
+        expect(p.y - (b.y + b.height)).toBeGreaterThanOrEqual(3);
+        expect(p.y - (b.y + b.height)).toBeLessThan(6);
+        // The list of Ongoings and Projects opens over it without moving anything either.
+        await page.locator('#filter-parents').click();
+        await expect(page.locator('.multi-panel')).toBeVisible();
+        expect(await layout(), `${width}px with the parents list open`).toBe(rest);
+        await page.keyboard.press('Escape');
+      }
+      await page.keyboard.press('Escape');
+      if (await page.locator(`#${id}`).getAttribute('aria-expanded') === 'true') await page.locator(`#${id}`).click();
+      await expect(page.locator(`#${id}`)).toHaveAttribute('aria-expanded', 'false');
+    }
+  }
 });
 
 test('popups are the shared ones: the delete dialog, the colour palette, the toast', async ({ page }) => {
@@ -157,7 +210,7 @@ test('on a phone the bar wraps onto lines of its own and nothing of it spills si
   const bar = await page.locator('.topbar').boundingBox();
   expect(bar.x).toBe(0);
   expect(bar.width).toBe(400);
-  for (const id of ['#btn-burrow', '.brand', '#nav a[href="#/matrix"]', '#btn-settings', '#user-menu', '#btn-new-ongoing', '#btn-filters', '#btn-sort', '#btn-flat']) {
+  for (const id of ['#btn-burrow', '.brand', '#nav a[href="#/matrix"]', '#btn-settings', '#user-menu', '#btn-new', '#btn-filters', '#btn-sort', '#btn-flat']) {
     const b = await page.locator(`.topbar ${id}`).boundingBox();
     expect(b.x, id).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width, id).toBeLessThanOrEqual(400);

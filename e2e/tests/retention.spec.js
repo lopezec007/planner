@@ -139,7 +139,12 @@ test('History shows everything, in every view, and is remembered', async ({ page
 });
 
 test('the window is the setting: a longer one brings them back, 0 leaves every closed item out', async ({ page, request }) => {
+  // The change below arrives live, so the page has to be listening first:
+  // its event stream opens after its first load, later than goto returns.
+  const listening = page.waitForResponse((r) => r.url().endsWith('/api/events'));
   await page.goto('/#/all');
+  await listening;
+  await expect(row(page, 'R Open task')).toBeVisible();
   await expect(row(page, 'R Old task')).toHaveCount(0);
   await request.patch('/api/settings', { data: { closed_days: '35' } }); // arrives live
   await expect(byId(page, ids.oldTask)).toBeVisible();

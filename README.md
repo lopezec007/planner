@@ -28,7 +28,7 @@ together, put a `go.work` (gitignored) in the repository root:
         .
         ../burrow
     )
-    replace github.com/lopezec007/burrow v0.2.0 => ../burrow
+    replace github.com/lopezec007/burrow v0.7.2 => ../burrow
 
 For development there is no portal: `-dev-user` names the user every request
 is taken to be from.
@@ -136,14 +136,16 @@ are the way back to 1.x.
 
 1. **The title bar** is the one every Burrow app has. From the left: the
    Burrow button (the other apps, and the portal's home page), Planner's
-   name, the three views as navigation (**Table**, **Timeline**, **Matrix**;
-   each is a page of its own, `#/table`, `#/timeline` and `#/matrix`, and
-   opening Planner without one goes to the view you used last), then the
-   page's own controls. At the far right: the version (hover it for the
-   release date and build), the gear, which opens **Settings**, and your
-   name, with a menu to log out or change your password. On a window
-   narrower than about 1700px the views' controls take a line of their own
-   under the navigation.
+   name, the three views as navigation (icons for **Table**, **Timeline**
+   and **Matrix**, named in their tooltips; each is a page of its own,
+   `#/table`, `#/timeline` and `#/matrix`, and opening Planner without one
+   goes to the view you used last), then the page's own controls. At the
+   far right: the version (hover it for the release date and build), the
+   gear, which opens **Settings**, and your name, with a menu to log out or
+   change your password. The title bar stays put: only the page under it
+   scrolls. The views' controls sit beside the navigation when everything
+   fits on one line (a window about 1440px wide or more), and otherwise take
+   a line of their own under it.
 
    **The people who own or are assigned work are Burrow's users**: they
    are added, renamed, given their colour and removed on Burrow's Users
@@ -157,24 +159,31 @@ are the way back to 1.x.
    full name is in the tooltip), and a **key** (one letter) for assigning
    the user from the keyboard, see step 3. Behind the portal the section
    links to Burrow's Users page for everything else.
-2. **Active**, **Backlog** and **Ideas** beside
-   the search box are filter templates: Active sets To-Do, In-Progress and
-   Validating plus anything closed in the last 14 days (the number of days
-   is "Keep done and cancelled items for" in Settings; 0 drops closed items
-   from Active at once), the other two set that status
-   for projects and tasks. They are toggles that combine: click one to turn
-   it on, click it again to turn it off, and turn on two or three to see
-   their statuses together (Active + Backlog shows both and hides ideas).
-   They fill the Filters panel, where you can adjust
-   them (a number of days typed into "or closed within" there is your own
-   and stays when the setting changes); Clear removes every filter and shows everything. The filter
-   settings are remembered with your other
-   preferences; the search text is not. (Bookmarks of the old filter
-   routes, `#/active`, `#/backlog`, `#/ideas` and `#/all`, still work: they
-   set that filter and open the view you used last.)
-   Active on its own hides Ongoing and Project rows without active tasks;
-   Backlog and Ideas (alone or combined with Active) keep every Ongoing row
-   so items can be added to them. Filters apply to each item's own status.
+2. The **search box** looks in keys, titles and descriptions. The
+   **Filters** button beside it opens a panel that narrows what shows by
+   type, by status ("or closed within" also lets in what was closed in the
+   last so many days), by **Ongoing / Project** ("Tasks of": tick any
+   number of them in the list, which has its own search box, All and None,
+   and only they and their tasks show; this is what narrows Flat to the
+   work you pick), by owner, assignee, blocked and end date, and can hide
+   Ongoing and Project rows with no matching tasks. The button carries the
+   number of filters in effect, and **Clear** (the crossed circle after it)
+   removes the search and every filter and shows everything. How many items
+   match is at the right of the controls, beside the effort total. Filters
+   apply to each item's own fields; the filter settings are remembered with
+   your other preferences, the search text is not.
+
+   You start with To-Do, In-Progress and Validating items plus anything
+   closed in the last 14 days (the number of days is "Keep done and
+   cancelled items for" in Settings and follows it; a number of days you
+   type into "or closed within" is your own and stays when the setting
+   changes), without the Ongoing and Project rows that have no such task.
+   Filters you want to go back to are saved as **bookmarks** (below): the
+   Active, Backlog and Ideas buttons of earlier versions are gone, and a
+   bookmark of each does what they did. (The old filter addresses,
+   `#/active`, `#/backlog`, `#/ideas` and `#/all`, still work: they set
+   that filter and open the view you used last.) A filter on an Ongoing or
+   Project that has since been deleted is dropped.
 
    **Old closed items** are left out of every view, whatever the filters
    (none, Clear, any status, a search): a done or cancelled item closed
@@ -185,14 +194,14 @@ are the way back to 1.x.
    for dependencies and Move. When it was closed is the last change of its
    status (its status history). An Ongoing or Project left out that way
    still shows above any of its tasks that do show; one whose tasks are
-   all left out shows on its own, as an empty parent does (Active and "Hide
-   parents with nothing to show" drop it). Dependencies already recorded
+   all left out shows on its own, as an empty parent does ("Hide Ongoing
+   and Project rows with no matching tasks" drops it). Dependencies already recorded
    on such an item keep showing as keys. The **History** button (the clock
    beside the Filters button; lit while on) brings them all back, in every
    view, until it is turned off; it is off to start with and is remembered
    with your preferences. A number typed into "or closed within" can only
    narrow the window while History is off; with History on it applies as
-   typed. Active keeps its own window (the setting) either way.
+   typed. The window you start with (the setting) is the setting's either way.
 
    **Bookmarks** (the bookmark button after History) are views you name
    and go back to: "Save current view as…" keeps the view (Table, Timeline
@@ -216,9 +225,10 @@ are the way back to 1.x.
    shows in your other tabs at once. A bookmark whose filters name a user
    who has since gone is applied as stored filters are (that filter is
    dropped).
-   Click **+ Ongoing** or **+ Project** to add a blank row;
-   fill in the title (required) and anything else, then press Enter or the ✓
-   button (✕ or Escape discards). A new project or task starts in the
+   **New** in the title bar opens a menu: **Ongoing** or **Project** adds a
+   blank row; fill in the title (required) and anything else, then press
+   Enter or the ✓ button (✕ or Escape discards; one click on either is
+   enough wherever the cursor is, the description included). A new project or task starts in the
    default status from Settings (To-Do unless changed) when the filters in
    effect would show it, otherwise in a status they do show. Use the **+** on an Ongoing or Project row
    to add a task beneath it.
@@ -722,7 +732,7 @@ Layout:
       js/colors.js        colour-coding: bar/point modes, Ongoing/Project colours, the Colours menu
       js/swatch.js        the colour swatch and palette popover (the Colour box of an expanded Ongoing/Project)
       js/state.js         client cache + local-timezone date helpers
-      js/filters.js       grouping of items, the Active/Backlog/Ideas filter templates, the retention rule
+      js/filters.js       grouping of items, the filters a user starts with (and the old filter addresses'), the retention rule
                           (closed items older than closed_days, unless History)
       js/table.js         hierarchical table renderer, drag reordering, expanded rows
       js/cells.js         inline-editable cells, new-row draft, dependency and attachment panels
@@ -730,7 +740,7 @@ Layout:
       js/matrix.js        Matrix (scatter) view
       js/settings.js      the Settings sections (week start, default status, closed-item window, row colours)
       js/users.js         Users section of Settings: the portal's users, chip label and key
-      js/search.js        search box, filter templates and the filter popover (supersede rule lives here)
+      js/search.js        search box, the Filters panel (with the Ongoing / Project picker) and Clear
       css/app.css         Planner's own tokens and the item table, over Burrow's tokens.css and base.css;
                           one css file per feature module
     scripts/seed.sh       sample data, through the API of a running instance or (--db) into a database
@@ -841,7 +851,7 @@ below are under `/planner/`.
     DELETE /api/dependencies/{blocker}/{blocked}
     GET    /api/settings              PATCH /api/settings {key: value}  (week_start, default_status, effort_options,
                                       closed_days: 0-365, how long done and cancelled items stay in view (every
-                                      view, unless the user's history pref is on; also the Active template's window),
+                                      view, unless the user's history pref is on; also the starting filters' window),
                                       color_*, urgency_descriptions and importance_descriptions: JSON objects
                                       {"<value>": "text"}, ...; removing an effort option an open task uses is a 400)
 

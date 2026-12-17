@@ -40,6 +40,7 @@
 // the bars. Open blockers (not done/cancelled) use the alert colour.
 
 import { el, toast } from './util.js';
+import { scroller } from '../_ui/js/shell.js';
 import { api } from './api.js';
 import { state, isClosed, isBlocked, dependencyEdges, parseYMD, today, daysFromToday, addDays } from './state.js';
 import { BAR_COLOR_MODES, barColor, barLegend, rowTint, typeChip } from './colors.js';
@@ -322,6 +323,7 @@ export function renderTimeline(panel, handle, ctx) {
   // the handle contract, so they are found by DOM query.
   const table = panel.parentElement?.querySelector('.table') || rows[0]?.el.closest('.table');
   const headers = table ? [...table.querySelectorAll(':scope > .row.header')] : [];
+  const page = scroller(); // what scrolls the page up and down: <main>
   const nested = !!table && !table.classList.contains('flat');
   plan.classList.toggle('nested', nested);
   let axisH = 36;
@@ -529,14 +531,14 @@ export function renderTimeline(panel, handle, ctx) {
 
   // ---- axis stays readable while the page scrolls ----
   // The amount the canvas top has scrolled above the line the table header
-  // row is pinned at (its sticky top: the page gap under the title bar, see
-  // app.css) is applied as a translate to the axis band, the floating
-  // controls and the Today label (see css, --axis-shift), so the axis stays
-  // level with the header.
+  // row is pinned at (where the page starts, the gap under the title bar,
+  // plus the header's own sticky top, see app.css) is applied as a translate
+  // to the axis band, the floating controls and the Today label (see css,
+  // --axis-shift), so the axis stays level with the header.
   function shiftAxis() {
     const header = headers[headers.length - 1];
-    const pin = (header && parseFloat(getComputedStyle(header).top))
-      || parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 0;
+    const pin = page.getBoundingClientRect().top + (parseFloat(getComputedStyle(page).paddingTop) || 0)
+      + ((header && parseFloat(getComputedStyle(header).top)) || 0);
     const top = canvas.getBoundingClientRect().top;
     const dy = Math.max(0, Math.min(pin - top, canvas.offsetHeight - axisH));
     plan.style.setProperty('--axis-shift', `${Math.round(dy)}px`);
@@ -796,8 +798,9 @@ export function renderTimeline(panel, handle, ctx) {
   });
   ro.observe(panel);
   if (table) ro.observe(table);
-  window.addEventListener('scroll', shiftAxis, { passive: true });
-  cleanup = () => { ro.disconnect(); window.removeEventListener('scroll', shiftAxis); };
+  // The page scrolls in <main> (Burrow's frame), not in the window.
+  page.addEventListener('scroll', shiftAxis, { passive: true });
+  cleanup = () => { ro.disconnect(); page.removeEventListener('scroll', shiftAxis); };
 
   draw();
   lastSize = `${scroll.clientWidth}x${table?.offsetHeight}`;

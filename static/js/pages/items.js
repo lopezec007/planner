@@ -1,12 +1,13 @@
 // The items, in one of three views: #/table, #/timeline and #/matrix are
 // this page mounted with that view (app.js). All items are listed, narrowed
-// by the search/filter controls, which start on the Active template.
+// by the search/filter controls, which start on open work and what closed
+// lately.
 //
-// The title bar holds the page's controls: the scratch pad's button, New
-// Ongoing / New Project, expand and collapse, the search box with the filter
-// templates and the Filters panel, History, Bookmarks, the effort total, and
-// the Sort, Columns and Colours menus with the Nested | Flat and Wide |
-// Narrow | Columns choices.
+// The title bar holds the page's controls: the scratch pad's button, New (a
+// menu: Ongoing or Project), expand and collapse, the search box with the
+// Filters panel and the button that clears both, History, Bookmarks, how
+// many items match and the effort total, and the Sort, Columns and Colours
+// menus with the Nested | Flat and Wide | Narrow | Columns choices.
 //
 // Flat, the table width, collapsed parents, the sort order (and the
 // blocked-last and done-last switches), the filters, History, the Timeline
@@ -23,12 +24,12 @@ import { renderTimeline } from '../timeline.js';
 import { renderMatrix } from '../matrix.js';
 import { renderSearch, newStatus, typeAllowed, captureFocus as captureSearchFocus } from '../search.js';
 import { el, toast } from '../util.js';
-import { confirmDialog } from '../../_ui/js/widgets.js';
+import { confirmDialog, menuButton } from '../../_ui/js/widgets.js';
 import { beginNew, reopenLevelList } from '../cells.js';
 import { prefs } from '../prefs.js';
 import { renderSortMenu, normalizeSort, SORT_COLUMNS } from '../sort.js';
 import { renderColumnsMenu, normalizeHidden } from '../columns.js';
-import { icon, keyGlyph } from '../icons.js';
+import { icon } from '../icons.js';
 import { renderColorsMenu } from '../colors.js';
 import { scratchButton } from '../scratch.js';
 import { formatEffort, effortSums } from '../effort.js';
@@ -107,14 +108,24 @@ export function mount(ctx, currentView) {
 
     // ---- toolbar ----
     toolbar.replaceChildren(scratchButton());
-    // New Ongoing is greyed out (not hidden) while the type filter would hide a new one.
-    const ongoingOk = typeAllowed('ongoing');
-    toolbar.append(el('button', {
-      class: 'primary', type: 'button', id: 'btn-new-ongoing', disabled: ongoingOk ? null : true, 'aria-label': 'New Ongoing',
-      title: ongoingOk ? 'New Ongoing: a bucket for recurring work (key N-…)' : 'The current type filter hides Ongoing items; clear it to add one',
-      onClick: () => actions.onNew('ongoing'),
-    }, keyGlyph('N')));
-    toolbar.append(el('button', { class: 'primary', type: 'button', id: 'btn-new-project', 'aria-label': 'New Project', title: 'New Project: work with a start and an end (key P-…)', onClick: () => actions.onNew('project') }, keyGlyph('P')));
+    // New: a menu of the two kinds of row that stand by themselves (a task
+    // is added from its parent's row). Ongoing is greyed out there (not
+    // hidden) while the type filter would hide a new one.
+    toolbar.append(menuButton([icon('plus'), el('span', { class: 'btn-label' }, 'New')], () => {
+      const ongoingOk = typeAllowed('ongoing');
+      return [
+        {
+          id: 'btn-new-ongoing', label: 'Ongoing', hint: 'N-…', icon: icon('ongoing'), disabled: !ongoingOk,
+          title: ongoingOk ? 'New Ongoing: a bucket for recurring work (key N-…)' : 'The current type filter hides Ongoing items; clear it to add one',
+          onClick: () => actions.onNew('ongoing'),
+        },
+        {
+          id: 'btn-new-project', label: 'Project', hint: 'P-…', icon: icon('project'),
+          title: 'New Project: work with a start and an end (key P-…)',
+          onClick: () => actions.onNew('project'),
+        },
+      ];
+    }, { class: 'primary', id: 'btn-new', title: 'New Ongoing or Project', 'aria-label': 'New' }));
 
     toolbar.append(
       el('button', { type: 'button', id: 'btn-expand-all', 'aria-label': 'Expand all', title: 'Expand every row (descriptions, dependencies and attachments)', onClick: () => { for (const id of expandableIds(currentGroups)) ui.expanded.add(id); render(); } }, icon('expand-all')),
@@ -159,11 +170,13 @@ export function mount(ctx, currentView) {
     // Sort menu: the current column order (headers add to it) and the
     // user-defined option; also "blocked items last" and "done / cancelled
     // items last".
-    // The effort total over the tasks in view sits just before Sort; it is
-    // filled once the filters have run (below).
+    // How many items match the search and the filters, then the effort total
+    // over the tasks in view, sit just before Sort; both are filled once the
+    // filters have run (below).
+    const countSlot = el('div', { class: 'count-slot' });
     const effortSlot = el('div', { class: 'effort-slot', id: 'effort-slot', hidden: true });
     const sortSlot = el('div', { class: 'sort-slot' });
-    toolbar.append(effortSlot, sortSlot);
+    toolbar.append(countSlot, effortSlot, sortSlot);
     const sortCtx = {
       sort, blockedLast, closedLast, flat,
       setSort: (keys, all = false) => { prefs.set('sort', all ? keys : mergeSort(keys)); render(); },
@@ -233,8 +246,8 @@ export function mount(ctx, currentView) {
 
     // ---- content: all items, narrowed by the search/filter criteria ----
     let currentGroups = allGroups();
-    if (!ui.searchFilter) ui.searchFilter = renderSearch(searchSlot, { rerender: render });
-    else renderSearch(searchSlot, { rerender: render }); // re-mount controls into the fresh toolbar
+    if (!ui.searchFilter) ui.searchFilter = renderSearch(searchSlot, { rerender: render, countSlot });
+    else renderSearch(searchSlot, { rerender: render, countSlot }); // re-mount controls into the fresh toolbar
     currentGroups = ui.searchFilter(currentGroups);
     renderEffortTotal(effortSlot, currentGroups);
     renderBookmarksMenu(bookmarksSlot); // once the filters are in place: it shows which bookmark is in view
@@ -242,7 +255,7 @@ export function mount(ctx, currentView) {
     // First-run guidance: nothing to show yet.
     const hint = !state.items.length
       ? el('p', { class: 'hint', id: 'first-run-hint' },
-          'Welcome. Use New Ongoing (+N) or New Project (+P) to create your first items; the people to give them to are Burrow’s users (their chips are under ', el('a', { href: '#/settings?section=users' }, 'Settings'), ').')
+          'Welcome. Use New in the title bar to create your first Ongoing or Project; the people to give them to are Burrow’s users (their chips are under ', el('a', { href: '#/settings?section=users' }, 'Settings'), ').')
       : null;
 
     const tableOpts = {
@@ -302,7 +315,7 @@ export function mount(ctx, currentView) {
   return () => setRenderer(null);
 }
 
-/** The badge beside Sort (no label: the tooltip says what it is): the effort over every task in view that is not
+/** The badge beside Sort, after the count of matching items (no label: the tooltip says what it is): the effort over every task in view that is not
  *  done or cancelled (the same tasks the parent rows sum), with the done or
  *  cancelled part in the tooltip. Absent while no task in view has an effort. */
 function renderEffortTotal(slot, groups) {

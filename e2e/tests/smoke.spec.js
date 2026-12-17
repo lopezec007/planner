@@ -1,4 +1,4 @@
-import { test, expect, prefsOf } from '../fixtures.js';
+import { test, expect, prefsOf, startingFilters } from '../fixtures.js';
 
 test('homepage shows hierarchy with supersede rule and highlighting', async ({ page }) => {
   const errors = [];
@@ -65,7 +65,7 @@ test('expand and collapse all parents show or hide every task; not in Flat', asy
   await expect(page.locator('.row.parent.collapsed')).toHaveCount(7);
   await expect(parents.first().locator('.caret')).toHaveAttribute('aria-expanded', 'false');
   // The preference covers every parent, so a filter change keeps them collapsed.
-  await page.locator('.search-preset[data-preset=active]').click();
+  await startingFilters(page);
   await expect(page.locator('.row.parent:not(.header):not(.collapsed)')).toHaveCount(0);
   await page.locator('#btn-search-clear').click();
   await page.reload();

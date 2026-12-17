@@ -1,23 +1,29 @@
-// Search and filter controls, including the Active / Backlog / Ideas filter
-// templates (see filters.js PRESETS).
+// Search and filter controls: the search box, the Filters panel and the
+// button that clears both.
 //
-// The template buttons are toggles that combine: the selected ones give the
-// union of their statuses and types, Active's "closed within" window, and
-// hide empty Ongoing/Project rows only when every selected template does (so
-// Active alone hides them, Active + Backlog keeps them). Which buttons are
-// lit is derived from the criteria (currentPresets), so a change made in the
-// Filters panel lights the templates it happens to equal, and nothing else.
+// The Filters panel narrows by type, status (with a "closed within" window),
+// Ongoing / Project (the tasks of the parents picked, any number of them),
+// owner, assignee, blocked and end date. A set of filters worth going back
+// to is saved as a bookmark (bookmarks.js); the Active, Backlog and Ideas
+// buttons that used to stand beside the panel are gone, and their criteria
+// (filters.js PRESETS) remain only as what a user starts with (Active) and
+// behind the old #/active, #/backlog and #/ideas addresses.
 //
 // renderSearch(slot, ctx) renders controls into the toolbar slot and returns
 // a function (groups) => groups that applies the current search/filter.
-// It must call ctx.rerender() whenever the criteria change.
+// It must call ctx.rerender() whenever the criteria change. The "N items
+// match" count is drawn into ctx.countSlot, which the page puts beside the
+// effort total.
 //
-// app.js rebuilds the toolbar (and so calls renderSearch again) on every
+// The page rebuilds the toolbar (and so calls renderSearch again) on every
 // render, and keeps using the filter function returned by the FIRST call.
 // All criteria therefore live in module-level state, never in the DOM, and
 // the returned function reads that live state. Because every change triggers
 // a full re-render that recreates the controls, focus and caret position are
 // saved before each rerender and restored into the freshly mounted controls.
+// (The Ongoing / Project picker is the exception: one button for the life of
+// the page, moved into each new panel, so that its open list stays where it
+// is while boxes in it are ticked.)
 //
 // Persistence: the criteria (everything but the search text) are saved as
 // the "filters" preference (prefs.js) whenever they change, and app.js calls
@@ -26,10 +32,13 @@
 //
 // Semantics: an item matches on its own fields (the status filter never
 // excludes Ongoing rows, which have no status; `recentDays` also admits items
-// closed within that many days). The Active template's window is not a number
+// closed within that many days). The starting filters' window is not a number
 // of its own but the closed_days setting (`recentAuto`), so it follows the
 // setting when that changes; a number typed into the Filters panel is the
-// user's own, unless it is the setting's value. A parent row is shown if it matches itself
+// user's own, unless it is the setting's value. With parents picked, a task
+// matches only under one of them, and an Ongoing or Project only when it is
+// one of them (a picked parent that no longer exists picks nothing; when
+// none of them exists the filter is off). A parent row is shown if it matches itself
 // or any of its tasks match, and only matching tasks are shown;
 // `hideEmptyParents` additionally drops parents with no matching tasks. With
 // nothing active the groups pass through unchanged, but for the retention
@@ -43,13 +52,16 @@
 // Bookmarks (bookmarks.js) read and set the criteria through
 // filtersValue(), canonicalFilters(), applyFilters() and searchText().
 
-import { state, STATUSES, STATUS_LABEL, isBlocked, isClosed, withinLastDays } from './state.js';
-import { PRESETS, PRESET_ORDER, presetHint, closedDays, isRetained, historyOn } from './filters.js';
+import { state, STATUSES, STATUS_LABEL, isBlocked, isClosed, isParent, withinLastDays } from './state.js';
+import { PRESETS, closedDays, isRetained, historyOn } from './filters.js';
 import { el } from './util.js';
+import { multiSelect } from '../_ui/js/widgets.js';
 import { icon } from './icons.js';
 import { prefs } from './prefs.js';
 
 const TYPES = [['ongoing', 'Ongoing'], ['project', 'Project'], ['task', 'Task']];
+
+const MAX_PARENTS = 200; // the server's store.MaxFilterParents
 
 function emptyCriteria() {
   return {
@@ -59,6 +71,7 @@ function emptyCriteria() {
     recentDays: 0,  // also match items closed within this many days (0 = off)
     recentAuto: false, // the window is the closed_days setting instead (recentDays is then unused)
     hideEmptyParents: false, // drop Ongoing/Project rows without matching tasks
+    parents: new Set(), // ids of Ongoing/Project items: only they and their tasks match (empty = any)
     owner: '',      // '' any | 'none' | user id (string)
     assignee: '',   // '' any | 'none' | user id (string)
     blocked: '',    // '' any | 'yes' | 'no'
@@ -67,8 +80,8 @@ function emptyCriteria() {
   };
 }
 
-/** Criteria for a combination of filter templates (unknown names such as
- *  'all' are ignored; none = no status/recent/type filters at all). */
+/** Criteria for a combination of the old filter templates (unknown names
+ *  such as 'all' are ignored; none = no status/recent/type filters at all). */
 function presetsCriteria(names) {
   const c = emptyCriteria();
   const used = names.filter((k) => PRESETS[k]);
@@ -83,8 +96,8 @@ function presetsCriteria(names) {
 }
 
 /** Apply the combined status/recent/type filters of these templates, keeping
- *  any other criteria (owner, assignee, blocked, dates, text). */
-export function applyPresets(names) {
+ *  any other criteria (parents, owner, assignee, blocked, dates, text). */
+function applyPresets(names) {
   pinned.clear();
   const p = presetsCriteria(names);
   criteria.statuses = p.statuses;
@@ -94,46 +107,17 @@ export function applyPresets(names) {
   criteria.hideEmptyParents = p.hideEmptyParents;
 }
 
-/** Apply exactly one template (the #/active, #/backlog, #/ideas routes; 'all' = none). */
+/** Apply exactly one template (the old #/active, #/backlog, #/ideas addresses; 'all' = none). */
 export function applyPreset(name) {
   applyPresets([name]);
 }
-
-const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 
 /** The "closed within" window in effect, in days (0 = none). */
 const recentDays = (c) => (c.recentAuto ? closedDays() : c.recentDays);
 
 // The window of filters stored before the closed_days setting existed: a
-// stored 14 was the Active template's, so it now follows the setting.
+// stored 14 was the starting filters', so it now follows the setting.
 const LEGACY_CLOSED_DAYS = 14;
-
-/** Every non-empty subset of PRESET_ORDER, in that order (7 for 3 templates). */
-function presetCombinations() {
-  const out = [];
-  for (let bits = 1; bits < (1 << PRESET_ORDER.length); bits++) {
-    out.push(PRESET_ORDER.filter((_, i) => bits & (1 << i)));
-  }
-  return out;
-}
-
-/** The templates whose combination is exactly in effect (a subset of
- *  PRESET_ORDER), or [] when the criteria match no combination. */
-export function currentPresets() {
-  for (const names of presetCombinations()) {
-    const p = presetsCriteria(names);
-    if (sameSet(criteria.statuses, p.statuses) && criteria.recentAuto === p.recentAuto && (p.recentAuto || criteria.recentDays === 0) && sameSet(criteria.types, p.types)
-      && criteria.hideEmptyParents === p.hideEmptyParents) return names;
-  }
-  return [];
-}
-
-/** Toggle one template in the lit set and apply the combination. */
-function togglePreset(name) {
-  const on = new Set(currentPresets());
-  if (on.has(name)) on.delete(name); else on.add(name);
-  applyPresets(PRESET_ORDER.filter((k) => on.has(k)));
-}
 
 /** Status for a new project/task: the configured default (the default_status
  *  setting) whenever the status filter in effect admits it, so the new row
@@ -159,9 +143,12 @@ export function typeAllowed(type) {
 function criteriaToPref(c) {
   return {
     types: [...c.types], statuses: [...c.statuses], recent_days: recentDays(c), recent_auto: !!c.recentAuto, hide_empty_parents: !!c.hideEmptyParents,
+    parents: sortedIds(c.parents),
     owner: c.owner, assignee: c.assignee, blocked: c.blocked, end_after: c.endAfter, end_before: c.endBefore,
   };
 }
+
+const sortedIds = (set) => [...set].sort((a, b) => a - b);
 
 function criteriaFromPref(p) {
   const c = emptyCriteria();
@@ -171,6 +158,7 @@ function criteriaFromPref(p) {
   c.recentAuto = p.recent_auto == null ? c.recentDays === LEGACY_CLOSED_DAYS : !!p.recent_auto;
   if (c.recentAuto) c.recentDays = 0;
   c.hideEmptyParents = !!p.hide_empty_parents;
+  c.parents = new Set((Array.isArray(p.parents) ? p.parents : []).map(Number).filter((id) => Number.isInteger(id) && id > 0).slice(0, MAX_PARENTS));
   c.owner = String(p.owner ?? '');
   c.assignee = String(p.assignee ?? '');
   c.blocked = ['yes', 'no'].includes(p.blocked) ? p.blocked : '';
@@ -189,8 +177,8 @@ export function filtersValue() {
   return JSON.stringify(criteriaToPref(criteria));
 }
 
-/** The criteria a "filters" value stands for ('' or junk: the Active
- *  template). */
+/** The criteria a "filters" value stands for ('' or junk: the starting
+ *  filters, the old Active template). */
 function criteriaOf(value) {
   if (value) { try { return criteriaFromPref(JSON.parse(value)); } catch {} }
   return presetsCriteria(['active']);
@@ -204,6 +192,7 @@ export function canonicalFilters(value) {
   return JSON.stringify({
     types: TYPES.map(([t]) => t).filter((t) => c.types.has(t)), statuses: STATUSES.filter((st) => c.statuses.has(st)),
     recent_days: c.recentAuto ? 0 : c.recentDays, recent_auto: c.recentAuto, hide_empty_parents: c.hideEmptyParents,
+    parents: sortedIds(c.parents),
     owner: c.owner, assignee: c.assignee, blocked: c.blocked, end_after: c.endAfter, end_before: c.endBefore,
   });
 }
@@ -220,8 +209,9 @@ export function applyFilters(value, text) {
   pinned.clear();
 }
 
-/** Replace the criteria with the stored preference (the Active template
- *  when none is stored); keeps the search text. Call after prefs.load(). */
+/** Replace the criteria with the stored preference (the starting filters,
+ *  the old Active template, when none is stored); keeps the search text.
+ *  Call after prefs.load(). */
 export function restoreFilters() {
   const stored = prefs.get('filters');
   let next = null;
@@ -233,10 +223,10 @@ export function restoreFilters() {
 }
 
 // ---- module state (survives re-renders) ----
-let criteria = presetsCriteria(['active']); // the Active view is the starting point
+let criteria = presetsCriteria(['active']); // what a user starts with: open work and what closed lately
 // Items created in this session stay visible even when the filters would hide
 // them (a new project has no tasks yet, say). Cleared when the criteria are
-// replaced by a template or Clear.
+// replaced (a bookmark, an old filter address) or cleared.
 const pinned = new Set();
 export function pin(id) { pinned.add(id); }
 let panelOpen = false;
@@ -244,24 +234,39 @@ let currentCtx = null;
 let debounceTimer = null;
 let pendingFocus = null; // { key, start, end } to restore after the next mount
 let countEl = null;      // the "N items match" element of the latest mount
+let parentPick = null;   // the Ongoing / Project picker (a Burrow multiSelect), made once
 let panelEl = null;      // the filter panel of the latest mount
 let listenersInstalled = false;
 
 export function isActive() {
   const c = criteria;
-  return !!(c.text.trim() || c.types.size || c.statuses.size || recentDays(c) || c.hideEmptyParents || c.owner || c.assignee || c.blocked || c.endAfter || c.endBefore);
+  return !!(c.text.trim() || c.types.size || c.statuses.size || recentDays(c) || c.hideEmptyParents || parentFilter().size
+    || c.owner || c.assignee || c.blocked || c.endAfter || c.endBefore);
 }
 
 function activeFilterCount() {
   const c = criteria;
-  return (c.types.size ? 1 : 0) + (c.statuses.size || recentDays(c) ? 1 : 0) + (c.owner ? 1 : 0) + (c.assignee ? 1 : 0)
+  return (c.types.size ? 1 : 0) + (c.statuses.size || recentDays(c) ? 1 : 0) + (parentFilter().size ? 1 : 0) + (c.owner ? 1 : 0) + (c.assignee ? 1 : 0)
     + (c.blocked ? 1 : 0) + ((c.endAfter || c.endBefore) ? 1 : 0);
 }
 
 // ---- matching ----
 
-function matches(it) {
+/** The picked parents that exist (an Ongoing or Project deleted since it was
+ *  picked, or since a bookmark was saved, picks nothing; Ctrl+Z brings it
+ *  back, and its place in the filter with it). Empty: no parent filter. */
+function parentFilter() {
+  const out = new Set();
+  for (const id of criteria.parents) {
+    const it = state.itemsById.get(id);
+    if (it && isParent(it)) out.add(id);
+  }
+  return out;
+}
+
+function matches(it, parents) {
   const c = criteria;
+  if (parents.size && !parents.has(isParent(it) ? it.id : it.parent_id)) return false;
   const q = c.text.trim().toLowerCase();
   if (q) {
     const hay = `${it.key || ''}\n${it.title || ''}\n${it.description || ''}`.toLowerCase();
@@ -304,7 +309,8 @@ function applyFilter(groups) {
   if (countEl) { countEl.textContent = ''; countEl.hidden = true; }
   if (!active && historyOn()) return groups;
   // The retention rule holds with or without filters (see the head of the file).
-  const keep = (it) => isRetained(it) && (!active || matches(it));
+  const parents = parentFilter();
+  const keep = (it) => isRetained(it) && (!active || matches(it, parents));
   const out = [];
   let n = 0;
   for (const g of groups) {
@@ -369,7 +375,8 @@ function installListeners() {
   if (listenersInstalled) return;
   listenersInstalled = true;
   document.addEventListener('click', (e) => {
-    if (panelOpen && !e.target.closest('.search-slot')) setPanel(false);
+    // (The Ongoing / Project picker's list floats outside the panel.)
+    if (panelOpen && !e.target.closest('.search-slot, .multi-panel')) setPanel(false);
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && panelOpen) setPanel(false);
@@ -401,6 +408,32 @@ function dateInput(key, label, value, onChange) {
   return el('label', { class: 'search-field' }, el('span', { class: 'search-label' }, label), inp);
 }
 
+/** The Ongoing and Project rows that can be picked: those the retention rule
+ *  keeps, and any that is picked already. */
+function parentOptions() {
+  return state.items.filter((it) => it.parent_id == null && isParent(it) && (isRetained(it) || criteria.parents.has(it.id)))
+    .map((it) => ({ value: it.id, label: `${it.key} ${it.title}`, group: it.type === 'ongoing' ? 'Ongoing' : 'Projects', color: it.color || null }))
+    .sort((a, b) => (a.group === b.group ? 0 : a.group === 'Ongoing' ? -1 : 1));
+}
+
+/** The Ongoing / Project picker: Burrow's filter button with a checklist
+ *  (search, All, None). One for the life of the page (see the head of the
+ *  file); each render gives it the criteria's choice and puts it into the
+ *  new panel. */
+function parentField() {
+  parentPick ??= multiSelect({
+    label: 'Ongoing / Project', options: parentOptions,
+    onChange: (picked) => { criteria.parents = new Set([...picked].slice(0, MAX_PARENTS)); rerender(); },
+  });
+  parentPick.setSelected(parentFilter());
+  const btn = parentPick.el;
+  btn.id = 'filter-parents';
+  btn.dataset.searchKey = 'parents';
+  const names = parentOptions().filter((o) => parentPick.selected.has(o.value)).map((o) => o.label);
+  btn.title = names.length ? `Only these and their tasks: ${names.join(', ')}` : 'Show only the Ongoing and Project rows you pick here, and their tasks';
+  return el('div', { class: 'search-field search-parents' }, el('span', { class: 'search-label' }, 'Tasks of'), btn);
+}
+
 function buildPanel() {
   const c = criteria;
   const userOpts = state.users.map((u) => [String(u.id), u.name]);
@@ -419,6 +452,7 @@ function buildPanel() {
           onChange: (e) => { const n = Math.max(0, Number(e.target.value) || 0); c.recentAuto = n > 0 && n === closedDays(); c.recentDays = c.recentAuto ? 0 : n; rerender(); } }),
         'days'),
     ]),
+    parentField(),
     el('div', { class: 'search-row' },
       select('owner', 'Owner', c.owner, [['', 'Any'], ['none', 'No owner'], ...userOpts], (v) => { c.owner = v; }),
       select('assignee', 'Assignee', c.assignee, [['', 'Any'], ['none', 'Unassigned'], ...userOpts], (v) => { c.assignee = v; }),
@@ -452,24 +486,11 @@ export function renderSearch(slot, ctx) {
     onKeydown: (e) => { if (e.key === 'Escape') { text.value = ''; criteria.text = ''; rerender(); } },
   });
 
-  const lit = new Set(currentPresets());
-  const presets = el('div', { class: 'group search-presets', role: 'group', 'aria-label': 'Filter templates' });
-  for (const k of PRESET_ORDER) {
-    const on = lit.has(k);
-    const others = PRESET_ORDER.filter((o) => o !== k).map((o) => PRESETS[o].title).join(' or ');
-    presets.append(el('button', {
-      type: 'button', class: `search-preset${on ? ' active' : ''}`, dataset: { preset: k, searchKey: `preset:${k}` },
-      'aria-pressed': on ? 'true' : 'false', 'aria-label': PRESETS[k].title,
-      title: `${PRESETS[k].title}: ${presetHint(k)}. ${on ? 'Click to turn it off' : `Click to turn it on; combine it with ${others}`}.`,
-      onClick: () => { togglePreset(k); rerender(); },
-    }, icon(k)));
-  }
-
   const nActive = activeFilterCount();
   const filtersBtn = el('button', {
     type: 'button', id: 'btn-filters', class: nActive ? 'active' : '', 'aria-expanded': panelOpen ? 'true' : 'false',
     'aria-controls': 'search-panel', dataset: { searchKey: 'filters' }, 'aria-label': 'Filters',
-    title: nActive ? `Filters: ${nActive} in effect. Type, status, owner, assignee, blocked and end date.` : 'Filters: type, status, owner, assignee, blocked and end date',
+    title: nActive ? `Filters: ${nActive} in effect. Type, status, Ongoing / Project, owner, assignee, blocked and end date.` : 'Filters: type, status, Ongoing / Project, owner, assignee, blocked and end date',
     onClick: () => setPanel(!panelOpen),
   }, icon('filter'), nActive ? el('span', { class: 'badge search-badge' }, String(nActive)) : null);
 
@@ -478,11 +499,13 @@ export function renderSearch(slot, ctx) {
     onClick: () => { clearTimeout(debounceTimer); criteria = emptyCriteria(); pinned.clear(); rerender(); },
   }, icon('clear'));
 
+  // How many items match: beside the effort total (the page says where).
   countEl = el('span', { class: 'search-count', id: 'search-count', 'aria-live': 'polite', hidden: true });
+  if (ctx.countSlot) ctx.countSlot.replaceChildren(countEl);
   panelEl = buildPanel();
 
   slot.replaceChildren(
-    el('div', { class: 'search-controls' }, text, presets, el('div', { class: 'menu-wrap search-filters-wrap' }, filtersBtn, panelEl), clearBtn, countEl),
+    el('div', { class: 'search-controls' }, text, el('div', { class: 'menu-wrap search-filters-wrap' }, filtersBtn, panelEl), clearBtn),
   );
   restoreFocus(slot);
 

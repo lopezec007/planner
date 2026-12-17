@@ -1,18 +1,16 @@
-/* Scratch pad (js/scratch.js): a panel at the left of the page, sticky
-   under the title bar and as tall as the window, with the Shared pane above
+/* Scratch pad (js/scratch.js): a panel at the left of the page, under the
+   title bar and as tall as the room below it, with the Shared pane above
    the user's own. Its right edge and the rule between the panes are drag
-   handles. */
-#shell { display: flex; align-items: flex-start; flex: 1 1 auto; min-width: 0; }
-#shell > main { flex: 1 1 auto; min-width: 0; }
-/* The strip under the title bar (base.css .topbar::after) covers the gap
-   above the page's content, not the top of the panel: it starts beside it
-   (--scratch-w is the open panel's width, set by scratch.js). */
-.topbar::after { left: var(--scratch-w, 0px); }
+   handles.
+   #shell takes <main>'s place in Burrow's frame (base.css: the title bar,
+   then the one thing that scrolls): the row under the title bar, the panel
+   and <main> side by side in it, each as tall as the row. <main> still
+   scrolls by itself; the panel never moves. */
+#shell { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; align-items: stretch; }
+#shell > main { flex: 1 1 0; min-width: 0; }
 
 #scratch {
-  position: sticky;
-  top: var(--topbar-h, 48px);
-  height: calc(100vh - var(--topbar-h, 48px));
+  position: relative;
   flex: 0 0 auto;
   width: 320px;
   min-width: 160px;

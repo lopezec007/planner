@@ -1,4 +1,4 @@
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, addRow, statusChip } from '../fixtures.js';
 
 // An edit in progress (a new row, an open title/date/description editor) is
 // protected: in-app navigation shows a snack and stays on the page without
@@ -8,7 +8,7 @@ const newRow = (page) => page.locator('.row[data-editing="new"]:not(.description
 
 test('in-app navigation while a new row is being edited shows a snack and keeps the draft', async ({ page }) => {
   await page.goto('/#/all');
-  await page.locator('#btn-new-ongoing').click();
+  await addRow(page, 'ongoing');
   await expect(newRow(page)).toHaveCount(1);
   await newRow(page).locator('.title-input').fill('Half-typed');
 
@@ -25,7 +25,7 @@ test('in-app navigation while a new row is being edited shows a snack and keeps 
   await page.evaluate(() => { location.hash = '#/ideas'; });
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/table');
   await expect(newRow(page).locator('.title-input')).toHaveValue('Half-typed');
-  await expect(page.locator('.search-preset[data-preset=ideas]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(statusChip(page, 'idea')).toHaveAttribute('aria-pressed', 'false');
 
   // Going to another view is not leaving the items: the draft comes along.
   await openView(page, 'timeline');
@@ -87,7 +87,7 @@ test('leaving the page with a draft asks first', async ({ browser }) => {
   const ctx = await browser.newContext({ baseURL: process.env.PLANNER_E2E_BASE });
   const page = await ctx.newPage();
   await page.goto('/#/all');
-  await page.locator('#btn-new-project').click();
+  await addRow(page, 'project');
   await expect(newRow(page)).toHaveCount(1);
   const dialog = page.waitForEvent('dialog');
   const closing = page.close({ runBeforeUnload: true });

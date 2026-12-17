@@ -518,7 +518,7 @@ test('the plot stays in view while the list scrolls and fits the viewport below 
   const measure = () => page.evaluate(() => {
     const p = document.querySelector('.split .panel').getBoundingClientRect();
     const s = document.querySelector('.matrix-plot').getBoundingClientRect();
-    return { panelTop: p.top, svgTop: s.top, svgBottom: s.bottom, scrollY: window.scrollY, vh: window.innerHeight, attrH: +document.querySelector('.matrix-plot').getAttribute('height') };
+    return { panelTop: p.top, svgTop: s.top, svgBottom: s.bottom, scrollY: document.querySelector('main').scrollTop, vh: window.innerHeight, attrH: +document.querySelector('.matrix-plot').getAttribute('height') };
   });
   const before = await measure();
   expect(before.scrollY).toBe(0);
@@ -526,16 +526,15 @@ test('the plot stays in view while the list scrolls and fits the viewport below 
   expect(before.svgBottom).toBeLessThanOrEqual(before.vh);
   expect(Math.abs(before.svgBottom - (before.vh - 16))).toBeLessThanOrEqual(1);
 
-  await page.evaluate(() => window.scrollTo(0, 250));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  await page.evaluate(() => document.querySelector('main').scrollTo(0, 250));
+  await expect.poll(() => page.evaluate(() => document.querySelector('main').scrollTop)).toBeGreaterThan(200);
   const after = await measure();
   expect(Math.abs(after.panelTop - before.panelTop)).toBeLessThanOrEqual(1);
   expect(after.attrH).toBe(before.attrH);
   expect(after.svgTop).toBeGreaterThanOrEqual(0);
   expect(after.svgBottom).toBeLessThanOrEqual(after.vh);
   // A shorter window redraws the plot (a window resize alone) and it still
-  // fits. (Not so short that the plot is at its least height: the title bar
-  // is two lines at this width.)
+  // fits. (Not so short that the plot is at its least height.)
   await page.setViewportSize({ width: 1500, height: 540 });
   await expect.poll(async () => (await measure()).attrH).toBeLessThan(before.attrH - 50);
   const shorter = await measure();

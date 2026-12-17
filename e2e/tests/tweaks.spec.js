@@ -9,23 +9,41 @@ const byTitle = async (request, title) => (await (await request.get('/api/items'
 
 test('toolbar buttons are icons with mouseover descriptions and accessible names', async ({ page }) => {
   await page.goto('/#/all');
-  for (const [id, name] of [['btn-new-ongoing', 'New Ongoing'], ['btn-new-project', 'New Project'], ['btn-expand-all', 'Expand all'], ['btn-collapse-all', 'Collapse all'],
+  for (const [id, name] of [['btn-expand-all', 'Expand all'], ['btn-collapse-all', 'Collapse all'],
     ['btn-filters', 'Filters'], ['btn-search-clear', 'Clear'], ['btn-sort', 'Sort'], ['btn-columns', 'Columns'], ['btn-colors', 'Colours'],
     ['btn-nested', 'Nested'], ['btn-flat', 'Flat'], ['btn-wide', 'Wide'], ['btn-narrow', 'Narrow']]) {
     const b = page.locator(`#${id}`);
     await expect(b).toHaveAttribute('aria-label', name);
     expect((await b.getAttribute('title') || '').length).toBeGreaterThan(5);
-    expect((await b.textContent()).trim().length).toBeLessThan(3); // no words (at most "+N")
+    expect((await b.textContent()).trim().length).toBeLessThan(3); // no words (at most a count)
   }
-  // The views are the title bar's navigation, in words, as in every Burrow app.
-  expect(await page.locator('#nav a').allTextContents()).toEqual(['Table', 'Timeline', 'Matrix']);
-  await expect(page.locator('#nav a[aria-current="page"]')).toHaveText('Table');
-  await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('title', /To-Do, In-Progress and Validating/);
-  // The items' controls have a line of their own under the navigation at 1500px: two lines, no more.
+  // New is the one button in words: a menu of the two kinds of row to add.
+  await expect(page.locator('#btn-new')).toHaveText('New');
+  await expect(page.locator('#btn-new')).toHaveAttribute('aria-haspopup', 'menu');
+  expect((await page.locator('#btn-new').getAttribute('title')).length).toBeGreaterThan(5);
+  await page.locator('#btn-new').click();
+  await expect(page.locator('.menu [role=menuitem]')).toHaveText([/^Ongoing/, /^Project/]);
+  await expect(page.locator('#btn-new-ongoing')).toHaveAttribute('title', /New Ongoing/);
+  await expect(page.locator('#btn-new-project')).toHaveAttribute('title', /New Project/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.menu')).toHaveCount(0);
+  // The views are the title bar's navigation: icons too, named in their labels and tooltips.
+  expect(await page.locator('#nav a').evaluateAll((as) => as.map((a) => a.getAttribute('aria-label')))).toEqual(['Table', 'Timeline', 'Matrix']);
+  expect(await page.locator('#nav a svg.icon').count()).toBe(3);
+  await expect(page.locator('#nav a[aria-current="page"]')).toHaveAttribute('aria-label', 'Table');
+  // The filter templates of earlier versions are not there.
+  await expect(page.locator('.search-preset')).toHaveCount(0);
+  // The items' controls fit beside the navigation at 1500px: one line.
   const lines = async () => new Set(await page.locator('.topbar').evaluate((bar) => [...bar.querySelectorAll('button, a, input, select')]
     .filter((n) => n.offsetParent).map((n) => Math.round((n.getBoundingClientRect().top + n.getBoundingClientRect().bottom) / 20)))).size;
+  expect(await lines()).toBe(1);
+  expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(60);
+  // A narrower window gives them the line under it: two lines, no more.
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expect(page.locator('.topbar')).toHaveClass(/stacked/);
   expect(await lines()).toBe(2);
   expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(100);
+  await page.setViewportSize({ width: 1500, height: 900 });
   // Settings has only the scratch pad button there: one line.
   await page.goto('/#/settings');
   await expect(page.locator('#toolbar #btn-scratch')).toBeVisible();

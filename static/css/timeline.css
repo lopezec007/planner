@@ -48,9 +48,16 @@
   box-shadow: 0 0 0 3px var(--bg);
   z-index: 6;
 }
-/* The axis frame is pinned with the band, above the page's gap strip (8, see
-   app.css main::before); the group frames scroll under that strip. */
+/* The axis frame is pinned with the band. The bars and the group frames
+   scroll up under it and on through the gap below the title bar: the frame
+   covers that gap itself, in the page colour, a little past the chart's
+   sides (the group frames' halo) and past the top of <main>, which cuts it
+   off (as the table's header band does, base.css .row.header::after). */
 .timeline-frame.axis { transform: translateY(var(--axis-shift, 0px)); z-index: 9; }
+.timeline-frame.axis::before {
+  content: ''; position: absolute; left: -4px; right: -4px; bottom: calc(100% + 1px); height: calc(var(--page-gap) + 6px);
+  background: var(--bg);
+}
 .timeline-frame.axis.flat { border-radius: var(--radius) var(--radius) 0 0; box-shadow: none; }
 .timeline-scroll::-webkit-scrollbar { display: none; }
 
@@ -64,8 +71,7 @@
 /* ---- axis (two tiers, level with the table header row) ----
    The axis band holds the tick labels and paints above the bars, so it can
    be shifted down (--axis-shift, set by timeline.js on page scroll) to stay
-   in view, level with the table's header row and like it above the page's
-   gap strip (8, see app.css main::before). Like the header row it is a
+   in view, level with the table's header row. Like the header row it is a
    square page-colour backing with the band itself on a pseudo-element
    behind the ticks, rounded at the top in Flat to match the chart's frame
    at rest, so nothing shows through the corners once it is pinned. The

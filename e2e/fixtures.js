@@ -95,6 +95,68 @@ export async function openView(page, name) {
   await page.locator(`#main > [data-view="${name}"]`).waitFor();
 }
 
+/** Add a blank Ongoing or Project row: the New button's menu ('ongoing' or 'project'). */
+export async function addRow(page, type) {
+  await page.locator('#btn-new').click();
+  await page.locator(`#btn-new-${type}`).click();
+}
+
+// The Filters panel. There are no filter buttons beside it any more (the
+// Active, Backlog and Ideas templates of earlier versions): a test that
+// wants those filters sets them here, as a user would.
+
+export async function openFilters(page) {
+  const panel = page.locator('#search-panel');
+  if (!(await panel.isVisible())) await page.locator('#btn-filters').click();
+  await expect(panel).toBeVisible();
+}
+
+export const STATUSES = ['idea', 'backlog', 'todo', 'in-progress', 'validating', 'done', 'cancelled'];
+
+/** A status chip of the Filters panel (attached also while the panel is shut). */
+export const statusChip = (page, status) => page.locator(`#search-panel [data-search-key="status:${status}"]`);
+
+/** Expect the status filter to be exactly these statuses. */
+export async function expectStatuses(page, statuses) {
+  for (const s of STATUSES) await expect(statusChip(page, s), s).toHaveAttribute('aria-pressed', statuses.includes(s) ? 'true' : 'false');
+}
+
+/** Set the status filter to exactly these statuses in the Filters panel,
+ *  with "or closed within" (a number of days, '' for none) and "Hide
+ *  Ongoing and Project rows with no matching tasks"; the panel is shut
+ *  again afterwards. The other filters and the search text stay. */
+export async function filterStatuses(page, statuses, { closedWithin = '', hideEmpty = false } = {}) {
+  await openFilters(page);
+  for (const s of STATUSES) {
+    const chip = statusChip(page, s);
+    const want = statuses.includes(s) ? 'true' : 'false';
+    if ((await chip.getAttribute('aria-pressed')) !== want) await chip.click();
+    await expect(chip).toHaveAttribute('aria-pressed', want);
+  }
+  const days = page.locator('#search-panel [data-search-key="recentDays"]');
+  if ((await days.inputValue()) !== String(closedWithin)) {
+    await days.fill(String(closedWithin));
+    await days.press('Enter');
+    await expect(page.locator('#search-panel [data-search-key="recentDays"]')).toHaveValue(String(closedWithin));
+  }
+  const hide = page.locator('#search-panel [data-search-key="hideEmpty"]');
+  if ((await hide.isChecked()) !== hideEmpty) await hide.click();
+  await expect(page.locator('#search-panel [data-search-key="hideEmpty"]')).toBeChecked({ checked: hideEmpty });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#search-panel')).toBeHidden();
+}
+
+/** The statuses of the filter templates of earlier versions (static/js/filters.js
+ *  PRESETS): what the old #/active, #/backlog and #/ideas addresses still set. */
+export const TEMPLATE = { active: ['todo', 'in-progress', 'validating'], backlog: ['backlog'], ideas: ['idea'] };
+
+/** Expect the status filter to be exactly that of these templates together. */
+export const expectTemplate = (page, ...names) => expectStatuses(page, names.flatMap((n) => TEMPLATE[n]));
+
+/** The filters a user starts with (once the Active template): open work,
+ *  what was closed within the closed_days setting (`days`), no empty parents. */
+export const startingFilters = (page, days = 14) => filterStatuses(page, ['todo', 'in-progress', 'validating'], { closedWithin: days || '', hideEmpty: true });
+
 /** Answer the dialog that is asking (Delete…): click its action. */
 export const confirm = (page, label = 'Delete') => page.locator('.modal-foot button', { hasText: label }).click();
 

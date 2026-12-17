@@ -1,4 +1,4 @@
-import { test, expect, coreUsers, confirm, openView } from '../fixtures.js';
+import { test, expect, coreUsers, confirm, openView, addRow, filterStatuses } from '../fixtures.js';
 
 // Inline editing (no edit mode), new rows, dependencies, deleting and
 // reordering. The tests run in order and share the items they create; they
@@ -44,7 +44,7 @@ const detailOf = (page, row) => row.locator('xpath=following-sibling::*[1]');
 
 test('New project: a blank row with the title focused; Enter saves with the page status', async ({ page, request }) => {
   await page.goto('/#/all');
-  await page.locator('#btn-new-project').click();
+  await addRow(page, 'project');
   await expect(newRow(page)).toBeVisible();
   await expect(newRow(page).locator('input[name=title]')).toBeFocused();
   await expect(newRow(page).locator('select[name=status]')).toHaveValue('todo');
@@ -65,21 +65,23 @@ test('New project: a blank row with the title focused; Enter saves with the page
 
 test('New ongoing from the toolbar; Backlog defaults to backlog; discard works', async ({ page, request }) => {
   await page.goto('/#/backlog');
+  await page.locator('#btn-new').click();
   await expect(page.locator('#btn-new-ongoing')).toBeEnabled(); // Ongoings are listed under Backlog, so one can be added
-  await page.locator('#btn-new-project').click();
+  await page.keyboard.press('Escape');
+  await addRow(page, 'project');
   await expect(newRow(page).locator('select[name=status]')).toHaveValue('backlog');
   await page.locator('button[title=Discard]').click();
   await expect(newRow(page)).toHaveCount(0);
 
-  await page.locator('.search-preset[data-preset=active]').click();
-  await page.locator('#btn-new-ongoing').click();
+  await filterStatuses(page, ['backlog', 'todo', 'in-progress', 'validating'], { closedWithin: 14 });
+  await addRow(page, 'ongoing');
   await expect(newRow(page).locator('select[name=status]')).toHaveCount(0); // ongoing has no status
   await newRow(page).locator('input[name=title]').fill('Should be discarded');
   await newRow(page).locator('input[name=title]').press('Escape');
   await expect(newRow(page)).toHaveCount(0);
   expect(await byTitle(request, 'Should be discarded')).toBeUndefined();
 
-  await page.locator('#btn-new-ongoing').click();
+  await addRow(page, 'ongoing');
   await newRow(page).locator('input[name=title]').fill('E2E Ongoing');
   await pickUser(newRow(page), 'assignee', 'Sam');
   await page.locator('button[title=Save]').click();
@@ -92,7 +94,7 @@ test('New ongoing from the toolbar; Backlog defaults to backlog; discard works',
 test('Saving a new row without a title shows a toast and keeps the row', async ({ page, request }) => {
   await page.goto('/#/all');
   const before = (await items(request)).length;
-  await page.locator('#btn-new-project').click();
+  await addRow(page, 'project');
   await page.locator('button[title=Save]').click();
   await expect(page.locator('#toast')).toContainText('title is required');
   await expect(newRow(page)).toBeVisible();
@@ -506,4 +508,49 @@ test('switching to another window leaves an open title editor as it is', async (
   await expect(row.locator('.title-input')).toHaveCount(0);
   await expect.poll(async () => (await (await request.get(`/api/items/${item.id}`)).json()).title).toBe('Replace HVAC fil');
   await request.patch(`/api/items/${item.id}`, { data: { title: 'Replace HVAC filter' } });
+});
+
+test('the ✓ and the ✕ of a new row act at the first click, wherever the cursor is in the row', async ({ page, request }) => {
+  await page.goto('/#/all');
+  const detail = page.locator('.row.description[data-editing="new"]');
+  const made = [];
+  try {
+    // The cursor in the description: leaving it stores the text and redraws
+    // the row, which once took the click away from the button under it.
+    await addRow(page, 'project');
+    await newRow(page).locator('input[name=title]').fill('E2E One click');
+    await detail.locator('.md').click();
+    await detail.locator('textarea[name=description]').fill('Typed, then straight to the tick');
+    await expect(detail.locator('textarea[name=description]')).toBeFocused();
+    await page.locator('button[title=Save]').click();
+    await expect(parentRow(page, 'E2E One click')).toBeVisible();
+    await expect(newRow(page)).toHaveCount(0);
+    const project = await byTitle(request, 'E2E One click');
+    made.push(project);
+    expect(project.description).toBe('Typed, then straight to the tick');
+
+    // The cursor in a level box of a new task, its value just typed.
+    await parentRow(page, 'E2E One click').locator('button[title="Add task"]').click();
+    await newRow(page).locator('input[name=title]').fill('E2E One click task');
+    await newRow(page).locator('input[name=importance]').press('8');
+    await expect(newRow(page).locator('input[name=importance]')).toBeFocused();
+    await page.locator('button[title=Save]').click();
+    await expect(taskRow(page, 'E2E One click task')).toBeVisible();
+    await expect(newRow(page)).toHaveCount(0);
+    const t = await byTitle(request, 'E2E One click task');
+    expect(t.importance).toBe(8);
+    expect((await items(request)).filter((i) => i.title === 'E2E One click task')).toHaveLength(1); // once, not twice
+
+    // Discard, from the description too.
+    await addRow(page, 'ongoing');
+    await newRow(page).locator('input[name=title]').fill('E2E Not kept');
+    await detail.locator('.md').click();
+    await detail.locator('textarea[name=description]').fill('Nor this');
+    await page.locator('button[title=Discard]').click();
+    await expect(newRow(page)).toHaveCount(0);
+    await expect(detail).toHaveCount(0);
+    expect(await byTitle(request, 'E2E Not kept')).toBeUndefined();
+  } finally {
+    for (const it of made) await request.delete(`/api/items/${it.id}`);
+  }
 });

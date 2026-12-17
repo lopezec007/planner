@@ -298,11 +298,11 @@ test('a plain wheel scrolls the page, not the timeline; Shift+wheel pans it; Ctr
   await page.mouse.wheel(0, 200);
   await page.waitForTimeout(150);
   expect(await scrollEl.evaluate((s) => s.scrollLeft)).toBe(left0);
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(50);
+  expect(await page.evaluate(() => document.querySelector('main').scrollTop)).toBeGreaterThan(50);
   expect(parseFloat(await canvas.getAttribute('data-ppd'))).toBe(ppd0);
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => document.querySelector('main').scrollTo(0, 0));
   await scrollEl.hover(); // may scroll the page a little to bring the canvas into view
-  const y0 = await page.evaluate(() => window.scrollY);
+  const y0 = await page.evaluate(() => document.querySelector('main').scrollTop);
 
   // Shift+wheel pans sideways (whichever axis the browser reports it on)
   // and leaves the page where it is.
@@ -310,7 +310,7 @@ test('a plain wheel scrolls the page, not the timeline; Shift+wheel pans it; Ctr
   await page.mouse.wheel(0, 200);
   await page.keyboard.up('Shift');
   await expect.poll(() => scrollEl.evaluate((s) => s.scrollLeft)).toBeGreaterThan(left0 + 100);
-  expect(await page.evaluate(() => window.scrollY)).toBe(y0);
+  expect(await page.evaluate(() => document.querySelector('main').scrollTop)).toBe(y0);
   const left1 = await scrollEl.evaluate((s) => s.scrollLeft);
   // Alt+wheel pans too (back).
   await page.keyboard.down('Alt');

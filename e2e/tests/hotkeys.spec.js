@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures.js';
+import { test, expect, addRow } from '../fixtures.js';
 
 // Users can be given a letter key in Settings; pressing it in an Owner or
 // Assignee cell (the chip focused, or its picker open) sets that user, and
@@ -128,7 +128,7 @@ test('a hotkey in an Owner or Assignee cell sets that user, Backspace clears it,
 test('a hotkey works in a new row before it is saved', async ({ page, request }) => {
   await setKeys(request, { Evan: 'e', Sam: 's' });
   await page.goto('/#/all');
-  await page.locator('#btn-new-project').click();
+  await addRow(page, 'project');
   const row = page.locator('.row[data-editing="new"]:not(.description)');
   await expect(row).toHaveCount(1);
   await row.locator('.chip-pick[data-name=owner]').focus();

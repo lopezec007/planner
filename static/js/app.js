@@ -11,10 +11,14 @@
 //   #/matrix     tasks plotted by urgency and importance
 //   #/settings   options, colours, what the levels mean, the users' chips
 //
+// In the title bar's navigation the three views are icons (viewIcons, below);
+// their names are the links' labels and tooltips, and the browser tab's title.
+//
 // An address without a page opens the view shown last (the `view`
 // preference). The addresses of earlier versions still work: #/active,
-// #/backlog, #/ideas and #/all (or #/everything) apply that filter template
-// and show the items, #/users is the Users section of Settings. #/view/<id>
+// #/backlog, #/ideas and #/all (or #/everything) set the filters those
+// buttons once did (filters.js PRESETS; bookmarks do that job now) and show
+// the items, #/users is the Users section of Settings. #/view/<id>
 // applies one of the user's bookmarks (bookmarks.js) and shows its view.
 //
 // The account is whoever is logged in to Burrow (the portal tells the server,
@@ -32,6 +36,7 @@ import { undo } from './api.js';
 import { state, load } from './state.js';
 import { applyPreset, restoreFilters, persistFilters } from './search.js';
 import { svg, toast } from './util.js';
+import { icon } from './icons.js';
 import { discardNew } from './cells.js';
 import { prefs } from './prefs.js';
 import { startRealtime } from './realtime.js';
@@ -40,6 +45,11 @@ import { loadBookmarks, bookmarkById, applyBookmark } from './bookmarks.js';
 import { reload, rerender, isEditing, applySettings, VIEWS } from './core.js';
 
 const VIEW_LABEL = { table: 'Table', timeline: 'Timeline', matrix: 'Matrix' };
+const VIEW_HINT = {
+  table: 'Table: every column, editable in place',
+  timeline: 'Timeline: the items as bars over time, beside their titles',
+  matrix: 'Matrix: tasks plotted by urgency and importance',
+};
 const LEGACY_FILTER_ROUTES = { active: 'active', backlog: 'backlog', ideas: 'ideas', all: 'all', everything: 'all', home: 'active' };
 
 /** The tick beside the name: white on the app's blue, as the favicon. */
@@ -199,3 +209,25 @@ startApp({
   // A person's colour everywhere in Planner: the one the users list gives (never empty).
   userColor: (user) => state.usersById.get(user.id)?.color || null,
 });
+
+// The views in the navigation are icons, the same ones the bookmarks show
+// their view with. The shell writes each link as its page's label, anew for
+// every page shown (the label is also the tab's title, so it stays a word);
+// the word is swapped for the icon here each time, and kept as the link's
+// name for assistive technology and as its tooltip.
+function viewIcons(nav) {
+  for (const a of nav.querySelectorAll('a')) {
+    const view = routeOf(a.getAttribute('href') || '');
+    if (!VIEWS.includes(view) || a.classList.contains('nav-icon')) continue;
+    a.classList.add('nav-icon');
+    a.setAttribute('aria-label', VIEW_LABEL[view]);
+    a.title = VIEW_HINT[view];
+    a.dataset.view = view;
+    a.replaceChildren(icon(view));
+  }
+}
+const nav = document.getElementById('nav'); // there once startApp has been called
+if (nav) {
+  new MutationObserver(() => viewIcons(nav)).observe(nav, { childList: true });
+  viewIcons(nav);
+}

@@ -1,4 +1,4 @@
-import { test, expect, become, asSam, prefsOf, clearBookmarks, openView } from '../fixtures.js';
+import { test, expect, become, asSam, prefsOf, clearBookmarks, openView, expectTemplate } from '../fixtures.js';
 
 // Bookmarked views (bookmarks.js): the toolbar's Bookmarks menu saves the
 // view as it is (view, filters, search, Nested or Flat, sort, columns,
@@ -12,7 +12,6 @@ const button = (page) => page.locator('#btn-bookmarks');
 const menu = (page) => page.locator('#bookmarks-menu');
 const entry = (page, name) => menu(page).locator('.bm-row', { hasText: name });
 const pins = (page) => page.locator('.toolbar .bm-pinned');
-const preset = (page, name) => page.locator(`.search-preset[data-preset=${name}]`);
 const mine = async (api) => {
   const me = (await (await api.get('/api/me')).json()).user;
   return (await api.get(`/api/users/${me.id}/bookmarks`)).json();
@@ -30,7 +29,7 @@ test.afterEach(async ({ request }) => { await clearBookmarks(asSam(request)); })
 
 test('save the view as it is, change everything, and get it back from the menu', async ({ page, request }) => {
   await page.goto('/#/backlog');
-  await expect(preset(page, 'backlog')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'backlog');
   await page.locator('#btn-flat').click();
   await page.locator('#btn-history').click();
   await page.locator('#btn-narrow').click();
@@ -62,7 +61,7 @@ test('save the view as it is, change everything, and get it back from the menu',
   await expect(page.locator('#main > [data-view="timeline"]')).toBeVisible();
   await expect(page).toHaveURL(/#\/timeline$/);
   await expect(page.locator('#search-text')).toHaveValue('mower');
-  await expect(preset(page, 'backlog')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'backlog');
   await expect(page.locator('#btn-history')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#btn-flat')).toHaveClass(/active/);
   await expect(button(page)).toHaveClass(/active/);
@@ -126,7 +125,7 @@ test('a bookmark\'s address applies it on loading; one that is not yours says so
   await page.goto(`/#/view/${b.id}`);
   await expect(page.locator('#main > [data-view="matrix"]')).toBeVisible();
   await expect(page).toHaveURL(/#\/matrix$/);
-  await expect(preset(page, 'backlog')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'backlog');
   await expect(button(page)).toHaveClass(/active/);
 
   // From the table, typed into the address bar.
@@ -213,14 +212,14 @@ test('a pinned bookmark sits after the Bookmarks button, one click away', async 
   await pins(page).nth(0).click();
   await expect(page.locator('#main > [data-view="table"]')).toBeVisible();
   await expect(page).toHaveURL(/#\/table$/);
-  await expect(preset(page, 'backlog')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'backlog');
   await expect(page.locator('#btn-flat')).toHaveClass(/active/);
   await expect(pins(page).nth(0)).toHaveClass(/active/);
   await expect(pins(page).nth(0)).toHaveAttribute('aria-current', 'true');
   await expect(pins(page).nth(1)).not.toHaveClass(/active/);
   await pins(page).nth(1).click();
   await expect(page.locator('#main > [data-view="matrix"]')).toBeVisible();
-  await expect(preset(page, 'active')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'active');
   await expect(pins(page).nth(1)).toHaveClass(/active/);
   // The view changed by hand is no longer the bookmark.
   await page.locator('#btn-history').click();

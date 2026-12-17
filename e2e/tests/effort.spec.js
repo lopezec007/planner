@@ -52,6 +52,19 @@ test('a task picks its effort from the configured options; parents and the toolb
   expect(badge.x + badge.width).toBeLessThanOrEqual(sortBtn.x);
   expect(badge.x + badge.width).toBeGreaterThan(sortBtn.x - 40);
   expect(Math.abs((badge.y + badge.height / 2) - (sortBtn.y + sortBtn.height / 2))).toBeLessThan(4);
+  // "N items match" is beside it, on its left, once a search or a filter is on (not beside the search box).
+  await expect(page.locator('#search-count')).toBeHidden();
+  await page.locator('#search-text').fill('clean gutters');
+  const count = page.locator('#toolbar .count-slot #search-count');
+  await expect(count).toHaveText('1 item matches');
+  await expect(total).toHaveText('1h');
+  const c = await count.boundingBox(), b = await total.boundingBox();
+  expect(c.x + c.width).toBeLessThanOrEqual(b.x);
+  expect(c.x + c.width).toBeGreaterThan(b.x - 24);
+  expect(Math.abs((c.y + c.height / 2) - (b.y + b.height / 2))).toBeLessThan(4);
+  await expect(page.locator('.search-slot #search-count')).toHaveCount(0);
+  await page.locator('#search-text').fill('');
+  await expect(total).toHaveText('3h 30m');
   // The header stays sortable: ascending puts the quickest first and tasks with no effort last.
   await page.locator('.row.header [data-sort="effort"]').click();
   await expect(page.locator('.row.header [data-sort="effort"]')).toHaveAttribute('aria-sort', 'ascending');

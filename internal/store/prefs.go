@@ -179,6 +179,10 @@ func validPref(k, v string) error {
 	return nil
 }
 
+// MaxFilterParents is how many Ongoing/Project items the "filters"
+// preference can name.
+const MaxFilterParents = 200
+
 // validFilters checks the "filters" preference: a JSON object with the
 // Filters panel criteria.
 func validFilters(v string) error {
@@ -188,6 +192,7 @@ func validFilters(v string) error {
 		RecentDays       int      `json:"recent_days"`
 		RecentAuto       bool     `json:"recent_auto"` // the window is the closed_days setting, not recent_days
 		HideEmptyParents bool     `json:"hide_empty_parents"`
+		Parents          []int64  `json:"parents"` // ids of Ongoing/Project items: only they and their tasks show
 		Owner            string   `json:"owner"`
 		Assignee         string   `json:"assignee"`
 		Blocked          string   `json:"blocked"`
@@ -211,6 +216,16 @@ func validFilters(v string) error {
 	}
 	if f.RecentDays < 0 || f.RecentDays > 365 {
 		return verr("filters: recent_days must be 0 to 365")
+	}
+	// The ids are not looked up: an item deleted since (or brought back by
+	// an undo) is the page's to deal with, as a user who is gone is.
+	if len(f.Parents) > MaxFilterParents {
+		return verr("filters: at most %d parents", MaxFilterParents)
+	}
+	for _, id := range f.Parents {
+		if id <= 0 {
+			return verr("filters: parents must be item ids")
+		}
 	}
 	isUserRef := func(v string) bool {
 		if v == "" || v == "none" {

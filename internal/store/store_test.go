@@ -492,6 +492,10 @@ func TestUserPrefs(t *testing.T) {
 	if _, err := s.UpdateUserPrefs(ctx, u.ID, map[string]string{"filters": `{"statuses":["todo"],"recent_days":14,"recent_auto":true}`}); err != nil {
 		t.Fatalf("filters with recent_auto: %v", err)
 	}
+	// Tasks of the parents picked: ids, which need not (still) exist.
+	if _, err := s.UpdateUserPrefs(ctx, u.ID, map[string]string{"filters": `{"parents":[3,999],"statuses":["todo"]}`}); err != nil {
+		t.Fatalf("filters with parents: %v", err)
+	}
 	// Upsert replaces, and other keys are untouched.
 	prefs, _ = s.UpdateUserPrefs(ctx, u.ID, map[string]string{"view": "matrix"})
 	if prefs["view"] != "matrix" || prefs["narrow"] != "1" {
@@ -528,6 +532,9 @@ func TestUserPrefs(t *testing.T) {
 		{"filters": `{"blocked":"maybe"}`},
 		{"filters": `{"end_after":"tomorrow"}`},
 		{"filters": `{"text":"x"}`},
+		{"filters": `{"parents":[0]}`},
+		{"filters": `{"parents":["P-1"]}`},
+		{"filters": `{"parents":[` + strings.Repeat("1,", MaxFilterParents) + `1]}`},
 		// One bad key fails the whole batch.
 		{"view": "table", "nope": "x"},
 	}

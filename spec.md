@@ -60,15 +60,15 @@ The following statuses apply to "Project" and "Task" (this concept isn't applica
 - Cancelled
 
 "Validating" is work that is finished but still being checked.  It behaves exactly like "In-Progress": it is an
-open status (not closed), the "Active" template shows it, and an item blocked by a validating item stays blocked.
+open status (not closed), the starting filters show it, and an item blocked by a validating item stays blocked.
 
 A global setting chooses the status new projects and tasks start in (To-Do by default); when the filters in
 effect would hide that status, a new item instead starts in a status they show, so it does not vanish on
 creation.
 
-A second global setting says for how many days a done or cancelled item stays in the "Active" template after it
-was closed (14 by default, 0 to 365; 0 means closed items leave it at once).  The template follows the setting
-whenever it changes, as do stored filters that came from the template; a number of days typed into the Filters
+A second global setting says for how many days a done or cancelled item stays in view after it was closed (14 by
+default, 0 to 365; 0 means closed items leave at once).  The filters a user starts with follow the setting
+whenever it changes, as do stored filters that came from them; a number of days typed into the Filters
 panel's "or closed within" box is the user's own and is kept, unless it is the setting's value.
 
 A project of status "Idea" can be thought of as "superbacklogged".  Both "Done" and "Cancelled" should be considered
@@ -78,7 +78,7 @@ A full status history (each status change with its timestamp) is kept for every 
 within the last two weeks" are evaluated against this history.
 
 Filters apply to each item's own status.  A parent (Ongoing or Project) is shown when it matches itself or has a
-matching task; the "Active" template additionally hides parents with no matching tasks.
+matching task; the starting filters additionally hide parents with no matching tasks.
 
 ### Fields
 All 3 work types should have the following fields:
@@ -151,13 +151,13 @@ Items can be deleted from the UI.  A deleted item remains in the database but be
 The UI should respond to the user's system theme (light/dark).  There is no manual theme override.
 
 #### Navigation
-There is a single planner page showing all live items, narrowed by search and filter controls.  "Active",
-"Backlog" and "Ideas" are filter templates next to the Filters dropdown: selecting one populates the status and
-type filters that produce that view (and the search box and other filters apply on top).  They are toggles that
-combine: clicking a selected one clears it, and any two or all three may be selected at once, showing the union
-of their statuses (parents without matching tasks are hidden only when Active is the sole selection).  With no
-filters the page shows everything.  A gear icon at the far left of the title bar opens Settings, which has a
-button back to the items.
+There is a single planner page showing all live items, narrowed by search and filter controls, in three views
+(Table, Timeline, Matrix) that the title bar's navigation shows as icons.  There are no predefined filter
+buttons: a set of filters worth going back to is saved as a bookmark (the "Active", "Backlog" and "Ideas"
+templates of earlier versions are gone from the title bar; their old addresses still set those filters).  With
+no filters the page shows everything.  A gear icon in the title bar opens Settings.  The title bar does not
+scroll; its controls are on one line with the navigation when they fit there, and on a line of their own when
+they do not.
 
 Navigating away from an edit in progress (an unsaved new row, or an open title, date or description editor) is
 refused with a warning snack until the edit is finished or discarded; leaving the page altogether gets the
@@ -176,15 +176,14 @@ between the panel and the rest of the UI is draggable, as is the border between 
 long lines.  The panel's open state, width, split and wrap are per-user preferences; the text is stored on the
 server (1 MiB per pane).
 
-#### Active (default template)
-This should display:
+#### Starting filters
+Until a user changes the filters, the page displays:
 - All to-do, in-progress and validating items
 - All done and cancelled items that were marked "done" or "cancelled" within the last two weeks (the number of
   days is a global setting, see Statuses)
 - Their parent "Ongoing"/"Project" rows; parents with no such tasks are hidden
 
-Backlogged (or idea) tasks are not shown, whatever their project's status.  The "Backlog" and "Ideas" templates
-keep every "Ongoing" row visible so that backlogged and idea items can be added to them.
+Backlogged (or idea) tasks are not shown, whatever their project's status.
 
 ##### Layout
 The items should be presented as a hierarchical list of ongoing/project w/ child tasks.  Parent rows (ongoing and
@@ -244,8 +243,9 @@ Every column except the title can be hidden from a Columns menu (a per-user pref
 are icons with mouseover descriptions.
 
 ##### Creating, editing, and deleting
-- "New Ongoing" and "New Project" buttons at the top add a blank row to the table for the user to fill in, with its
-  description pre-expanded.  The row is created when the title is confirmed with Enter or the ✓ button.
+- A "New" menu at the top ("Ongoing", "Project") adds a blank row to the table for the user to fill in, with its
+  description pre-expanded.  The row is created when the title is confirmed with Enter or the ✓ button (one
+  click, whichever field of the row has the focus).
 - Every "Ongoing" and "Project" row has an "Add task" button that adds a blank child task row in the same manner.
 - There is no separate edit mode: to edit a field the user simply clicks into it, and the change is saved
   immediately.  The toggle before a date shows "~" while the date is approximate and a pin icon once it is firm;
@@ -326,16 +326,15 @@ Items that are "blocked" should have the whole row greyed out via a mask (so oth
 
 No highlighting of any kind is applied to "Done" or "Cancelled" items.
 
-#### Backlog
-This filter shows all items of status "Backlog" with the same columns and behaviour as the Active filter.
-A backlog project is shown with all of its tasks.  A backlog task under an "Ongoing" is shown beneath its parent.
-
-#### Ideas
-Same as the Backlog filter but for ideas.
+#### Backlog and ideas
+Filtering on the status "Backlog" (or "Idea") shows those items with the same columns and behaviour.  A backlog
+task under an "Ongoing" is shown beneath its parent; every "Ongoing" row stays visible unless parents without
+matching tasks are hidden, so that backlogged and idea items can be added to them.
 
 #### Search and filters
-Free text over key, title and description; type, status (with an optional "or closed within N days"), owner,
-assignee, blocked and end-date filters.  The status filter follows the "project status supersedes its tasks" rule
+Free text over key, title and description; type, status (with an optional "or closed within N days"), parent
+(any number of Ongoing and Project rows: only they and their tasks show), owner, assignee, blocked and end-date
+filters, and a button that clears them all.  How many items match is shown beside the effort total.  The status filter follows the "project status supersedes its tasks" rule
 and never excludes Ongoing rows.  Filters also apply to the "Plan" (Timeline) and "Matrix" views.
 
 ## Android app

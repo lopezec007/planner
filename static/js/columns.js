@@ -2,7 +2,7 @@
 //
 //   COLUMNS                      ordered column definitions
 //   visibleColumns(mode, flat, hidden) -> [name...] of the columns to render
-//   gridTemplate(cols, mode, flat, narrow)  the grid-template-columns value for them
+//   gridTemplate(cols, mode, flat, narrow, squeeze)  the grid-template-columns value for them
 //   minTableWidth(cols, mode, flat)  the least width (px) they can be drawn in
 //   scaleTemplate(cols, mode, flat, k)  the template with every px width scaled by k
 //   renderColumnsMenu(slot, ctx) ctx = { hidden (Set), flat, enabled, setHidden(names) }
@@ -21,6 +21,12 @@ import { el } from './util.js';
 import { icon } from './icons.js';
 
 // name -> { label, width, flat (width in Flat), title-only presence, hidable }
+// min (flatMin in Flat): the least the column can do with, in px. Its width
+// is what it gets when there is room; a table short of room (a 1440px
+// window shows Nested with nothing to spare, and not all of Flat) takes the
+// difference back, the titles first and then every column with a `min`
+// alike, before it grows wider than the window and its right edge is out of
+// sight (gridTemplate's `squeeze`).
 // narrowWidth: the width under the Narrow width choice, where the table is
 // capped and the room is better spent on the titles: Owner and Assignee
 // shrink to little more than their header and a chip (the open picker lies
@@ -29,18 +35,18 @@ export const COLUMNS = [
   { name: 'collapse', width: '28px', titleOnly: true, nestedOnly: true },
   { name: 'pkey', label: 'Ongoing / Project key', width: '72px', flatOnly: true, titleOnly: true, group: 'parent' },
   { name: 'key', label: 'Key', width: '92px', flatWidth: '72px', titleOnly: true, hidable: true },
-  { name: 'ptitle', label: 'Ongoing / Project', width: 'minmax(150px, 0.8fr)', titleOnlyWidth: 'minmax(140px, 0.8fr)', flatOnly: true, titleOnly: true, group: 'parent' },
-  { name: 'title', label: 'Title', width: 'minmax(220px, 1fr)', flatWidth: 'minmax(200px, 1.2fr)', titleOnlyWidth: 'minmax(200px, 1fr)', flatTitleOnlyWidth: 'minmax(180px, 1.2fr)', titleOnly: true },
-  { name: 'status', label: 'Status', width: '110px', hidable: true },
-  { name: 'owner', label: 'Owner', width: '136px', narrowWidth: '96px', hidable: true },
-  { name: 'assignee', label: 'Assignee', width: '136px', narrowWidth: '96px', hidable: true },
-  { name: 'start', label: 'Start', width: '150px', hidable: true },
-  { name: 'end', label: 'End', width: '150px', hidable: true },
+  { name: 'ptitle', label: 'Ongoing / Project', width: 'minmax(150px, 0.8fr)', min: 130, titleOnlyWidth: 'minmax(140px, 0.8fr)', flatOnly: true, titleOnly: true, group: 'parent' },
+  { name: 'title', label: 'Title', width: 'minmax(220px, 1fr)', min: 180, flatWidth: 'minmax(200px, 1.2fr)', flatMin: 170, titleOnlyWidth: 'minmax(200px, 1fr)', flatTitleOnlyWidth: 'minmax(180px, 1.2fr)', titleOnly: true },
+  { name: 'status', label: 'Status', width: '110px', min: 96, hidable: true },
+  { name: 'owner', label: 'Owner', width: '136px', min: 96, narrowWidth: '96px', hidable: true },
+  { name: 'assignee', label: 'Assignee', width: '136px', min: 96, narrowWidth: '96px', hidable: true },
+  { name: 'start', label: 'Start', width: '150px', min: 122, hidable: true },
+  { name: 'end', label: 'End', width: '150px', min: 122, hidable: true },
   { name: 'importance', label: 'Importance', width: '44px', hidable: true },
   { name: 'urgency', label: 'Urgency', width: '44px', hidable: true },
   // Tasks only: a dropdown of the configured durations; parents show the sum
   // of their open tasks (see table.js) and the toolbar the total (app.js).
-  { name: 'effort', label: 'Effort', width: '76px', hidable: true },
+  { name: 'effort', label: 'Effort', width: '76px', min: 68, hidable: true },
   { name: 'blocked', label: 'Blocked', width: '80px', hidable: true },
   { name: 'actions', width: '124px' },
 ];
@@ -70,15 +76,31 @@ export function visibleColumns(mode, flat, hidden) {
   }).map((c) => c.name);
 }
 
-export function gridTemplate(names, mode, flat, narrow = false) {
+/** `squeeze`: the columns may give up their slack (each down to its `min`)
+ *  when the table has less room than their widths add up to: a fixed width
+ *  becomes minmax(min, width), and a flexible one starts from its `min`.
+ *  The grid then takes room from the flexible columns first, then from the
+ *  others alike. For the full table on its own; several side by side are
+ *  counted and scaled by the widths as they stand (minTableWidth). */
+export function gridTemplate(names, mode, flat, narrow = false, squeeze = false) {
   return names.map((n) => {
     const c = COLUMNS.find((x) => x.name === n);
-    if (narrow && c.narrowWidth) return c.narrowWidth;
-    if (mode === 'title-only' && flat && c.flatTitleOnlyWidth) return c.flatTitleOnlyWidth;
-    if (mode === 'title-only' && c.titleOnlyWidth) return c.titleOnlyWidth;
-    if (flat && c.flatWidth) return c.flatWidth;
-    return c.width;
+    const width = (() => {
+      if (narrow && c.narrowWidth) return c.narrowWidth;
+      if (mode === 'title-only' && flat && c.flatTitleOnlyWidth) return c.flatTitleOnlyWidth;
+      if (mode === 'title-only' && c.titleOnlyWidth) return c.titleOnlyWidth;
+      if (flat && c.flatWidth) return c.flatWidth;
+      return c.width;
+    })();
+    return squeeze ? squeezed(width, (flat && c.flatMin) || c.min) : width;
   }).join(' ');
+}
+
+function squeezed(width, min) {
+  if (!min) return width;
+  const fixed = /^(\d+(?:\.\d+)?)px$/.exec(width);
+  if (fixed) return Number(fixed[1]) > min ? `minmax(${min}px, ${width})` : width;
+  return width.replace(/^minmax\(\s*\d+(?:\.\d+)?px/, `minmax(${min}px`);
 }
 
 /** The narrowest these columns can be drawn, in px: the fixed widths plus

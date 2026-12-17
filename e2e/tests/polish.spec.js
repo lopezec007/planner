@@ -1,4 +1,4 @@
-import { test, expect, become, asSam, prefsOf, resetPrefs, coreUsers, openView } from '../fixtures.js';
+import { test, expect, become, asSam, prefsOf, resetPrefs, coreUsers, openView, addRow, expectTemplate, expectStatuses, filterStatuses } from '../fixtures.js';
 
 // Icon groups for Nested/Flat and Wide/Narrow, the Columns popover under its
 // button, the "+" buttons and layout of the dependencies and attachments
@@ -358,7 +358,7 @@ test('a new row takes the tint of the rows around it and is marked by an accent 
     expect(await bg(draft)).toBe(await bg(sibling));
     await page.locator('button[title=Discard]').click();
     // A new Project is tinted like the other Projects.
-    await page.locator('#btn-new-project').click();
+    await addRow(page, 'project');
     await page.mouse.move(5, 5);
     expect(await rowVar(draft)).toBe(settings.color_project);
     expect(await bg(draft)).toBe(await bg(page.locator('.row.parent', { hasText: 'Spring garden' })));
@@ -477,39 +477,37 @@ test('filter settings persist across reloads and follow the user', async ({ page
   const sam = (await (await request.get('/api/users')).json()).find((u) => u.name === 'Sam');
   try {
     await page.goto('/#/');
-    await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('aria-pressed', 'true');
-    // Evan: Backlog instead of Active, plus an owner filter, then reload.
-    await page.locator('.search-preset[data-preset=active]').click();
-    await page.locator('.search-preset[data-preset=backlog]').click();
+    await expectTemplate(page, 'active');
+    // Evan: the backlog instead of open work, plus an owner filter, then reload.
+    await filterStatuses(page, ['backlog']);
     await page.locator('#btn-filters').click();
     await page.locator('#search-panel select[aria-label=Owner]').selectOption(String(sam.id));
     await expect(page.locator('#btn-filters .search-badge')).toHaveText('2');
     await page.reload();
-    await expect(page.locator('.search-preset[data-preset=backlog]')).toHaveAttribute('aria-pressed', 'true');
+    await expectTemplate(page, 'backlog');
     await expect(page.locator('#btn-filters .search-badge')).toHaveText('2');
     await page.locator('#btn-filters').click();
     await expect(page.locator('#search-panel select[aria-label=Owner]')).toHaveValue(String(sam.id));
     await page.keyboard.press('Escape');
     // An explicit filter route still applies (and is remembered).
     await page.goto('/#/ideas');
-    await expect(page.locator('.search-preset[data-preset=ideas]')).toHaveAttribute('aria-pressed', 'true');
+    await expectTemplate(page, 'ideas');
     await page.goto('/#/');
     await page.reload();
-    await expect(page.locator('.search-preset[data-preset=ideas]')).toHaveAttribute('aria-pressed', 'true');
+    await expectTemplate(page, 'ideas');
     // Sam starts from Sam's own (default) filters; a change is saved to the server.
     await become(page, 'Sam');
     await page.goto('/#/');
     await page.reload();
     await expect(page.locator('#user-menu')).toHaveText('Sam');
-    await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('aria-pressed', 'true');
-    await page.locator('.search-preset[data-preset=active]').click();
-    await page.locator('.search-preset[data-preset=backlog]').click();
+    await expectTemplate(page, 'active');
+    await filterStatuses(page, ['backlog']);
     await expect.poll(async () => JSON.parse((await prefsOf(asSam(request))).filters).statuses).toEqual(['backlog']);
     // Sam in another browser gets them; Evan's are still Evan's.
     const other = await browser.newContext({ baseURL: process.env.PLANNER_E2E_SAM_BASE });
     const p2 = await other.newPage();
     await p2.goto('/#/');
-    await expect(p2.locator('.search-preset[data-preset=backlog]')).toHaveAttribute('aria-pressed', 'true');
+    await expectTemplate(p2, 'backlog');
     await other.close();
     expect(JSON.parse((await prefsOf(request)).filters).statuses).toEqual(['idea']);
     // Clear is remembered too.
@@ -517,7 +515,7 @@ test('filter settings persist across reloads and follow the user', async ({ page
     await page.reload();
     await expect(page.locator('#user-menu')).toHaveText('Sam');
     await expect(page.locator('#btn-search-clear')).toBeDisabled();
-    await expect(page.locator('.search-preset[aria-pressed=true]')).toHaveCount(0);
+    await expectStatuses(page, []);
   } finally {
     await resetPrefs(asSam(request));
   }

@@ -62,6 +62,7 @@
 import { state, isClosed, isBlocked, dependencyEdges } from './state.js';
 import { api } from './api.js';
 import { el, toast } from './util.js';
+import { scroller } from '../_ui/js/shell.js';
 import { itemTooltip } from './tooltip.js';
 import { POINT_COLOR_MODES, parentColor } from './colors.js';
 import { effortOptions, formatEffort } from './effort.js';
@@ -402,9 +403,9 @@ function toggle(cls, label, modes, attr, current, onPick) {
 }
 
 export function renderMatrix(panel, handle, ctx) {
-  // Tear down the observer and window listener left by a previous render.
+  const page = scroller(); // what scrolls the page up and down: <main>
+  // Tear down the observer left by a previous render.
   if (panel._matrixObserver) { panel._matrixObserver.disconnect(); panel._matrixObserver = null; }
-  if (panel._matrixResize) { window.removeEventListener('resize', panel._matrixResize); panel._matrixResize = null; }
   for (const r of handle.rows) r.el.classList.remove('matrix-hover');
 
   const hideClosed = !!ctx.hideClosed;
@@ -455,14 +456,18 @@ export function renderMatrix(panel, handle, ctx) {
   let pts = [];
   const byId = new Map();
 
-  /** Height available to the SVG: from the panel's top edge to the viewport
-   *  bottom. A sticky panel sits at its CSS top offset once the page has
-   *  scrolled, so that offset is used (and scrolling does not change it); a
-   *  panel in the flow is measured in document coordinates. */
+  /** Height available to the SVG: from the panel's top edge to the bottom
+   *  of what the page shows, which is <main> (it scrolls; the title bar is
+   *  above it). A sticky panel sits at its CSS top offset inside <main>'s
+   *  padding once the page has scrolled, so that offset is used (and
+   *  scrolling does not change it); a panel in the flow is measured from
+   *  the top of the page's content. */
   function availableHeight() {
     const cs = getComputedStyle(panel);
-    const top = cs.position === 'sticky' ? parseFloat(cs.top) || 0 : panel.getBoundingClientRect().top + window.scrollY;
-    return Math.round(window.innerHeight - top - BOTTOM_GAP - controls.offsetHeight);
+    const top = cs.position === 'sticky'
+      ? (parseFloat(getComputedStyle(page).paddingTop) || 0) + (parseFloat(cs.top) || 0)
+      : panel.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
+    return Math.round(page.clientHeight - top - BOTTOM_GAP - controls.offsetHeight);
   }
 
   /** Highlight a point and the dependency lines attached to it. */
@@ -559,14 +564,13 @@ export function renderMatrix(panel, handle, ctx) {
     r.el.addEventListener('pointerleave', () => setHover(byId.get(r.item.id), false));
   }
 
-  // Panel width changes come through the ResizeObserver; a viewport height
-  // change alone does not resize the panel, so it needs the window listener.
+  // Panel width changes come through the ResizeObserver, and so does a
+  // change in the room under the title bar (the window's height, or the
+  // title bar taking another line), which alone does not resize the panel.
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => draw());
     ro.observe(panel);
+    ro.observe(page);
     panel._matrixObserver = ro;
   }
-  const onResize = () => draw();
-  window.addEventListener('resize', onResize);
-  panel._matrixResize = onResize;
 }

@@ -228,13 +228,13 @@ test('the headers of a multi-column table stay pinned where they rest while the 
   for (const layout of ['nested', 'flat']) {
     await page.locator(`#btn-${layout}`).click();
     await expect(page.locator('.table')).toHaveClass(/multicol/);
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => document.querySelector('main').scrollTo(0, 0));
     const rest = await edges();
     expect(rest.tops).toHaveLength(2);
     // At rest in the page gap under the title bar, like the single header (inside the table's frame in Flat).
     for (const t of rest.tops) expect(t - rest.bar).toBeCloseTo(layout === 'flat' ? 13 : 12, 0);
-    await page.evaluate(() => window.scrollBy(0, 200));
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(80); // as far as the page goes
+    await page.evaluate(() => document.querySelector('main').scrollBy(0, 200));
+    await expect.poll(() => page.evaluate(() => document.querySelector('main').scrollTop)).toBeGreaterThan(80); // as far as the page goes
     const e = await edges();
     expect(e.bar).toBe(rest.bar);
     for (let i = 0; i < 2; i++) expect(Math.abs(e.tops[i] - rest.tops[i])).toBeLessThan(1);

@@ -6,6 +6,21 @@ shows these entries when a release is installed, so every release adds its
 own: a `## X.Y.Z (date)` line, then `### Changed` and `### Fixed` with one
 plain line per bullet.
 
+## 2.3.0 (2026-12-16)
+
+### Changed
+- The title bar is Burrow 0.7's: it stays in place while the page scrolls, and its controls fit on one line with the views on a window about 1440 pixels wide or more.
+- Table, Timeline and Matrix in the title bar are icons; their names are in the tooltips.
+- New Ongoing (+N) and New Project (+P) are one New button with a menu.
+- The Active, Backlog and Ideas buttons are gone: save a bookmark for each set of filters you go back to. The Filters panel and Clear work as before.
+- Filters can narrow the view to the Ongoing and Project rows you tick, any number of them, and their tasks.
+- "N items match" is beside the effort total.
+- The table's columns give up their spare room on a smaller window before the table grows wider than the window.
+
+### Fixed
+- On a smaller screen (a 14-inch laptop at 2880x1800 and 200% scaling) the table could run past the right edge of the window and lose its right border; it now fits, and a table that cannot fit scrolls to its border with the page's margin after it.
+- The ✓ of a new row saves it at the first click when the cursor is in the description (or another field of the row); it used to take two.
+
 ## 2.2.0 (2026-12-03)
 
 ### Changed

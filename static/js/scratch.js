@@ -122,18 +122,12 @@ function applyButton() {
   button.classList.toggle('active', open);
   button.title = open ? 'Hide the scratch pad' : 'Scratch pad';
 }
-// The panel's width is also a variable on the page (--scratch-w, 0 while it
-// is closed): the strip under the title bar starts beside the panel, not
-// over its top edge (scratch.css).
 function applyOpen() {
-  const open = isOpen();
-  panel.hidden = !open;
-  document.documentElement.style.setProperty('--scratch-w', open ? `${panel.getBoundingClientRect().width}px` : '0px');
+  panel.hidden = !isOpen();
   applyButton();
 }
 function applyWidth(w) {
   panel.style.width = `${w}px`;
-  if (!panel.hidden) document.documentElement.style.setProperty('--scratch-w', `${panel.getBoundingClientRect().width}px`);
 }
 function applySplit(pct) {
   shared.el.style.flexGrow = String(pct);

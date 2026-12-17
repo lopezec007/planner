@@ -202,9 +202,17 @@ function reparentButton(item, ctx) {
 function actionButtons(item, ctx, { expanded = false, withToggle = true } = {}) {
   const cell = el('div', { class: 'actions' });
   if (isDraft(item)) {
+    // A press on either button leaves the focus where it is. Leaving a field
+    // of the new row (the description, a date, a level) puts what was typed
+    // into the draft and draws the row again, and with it the button under
+    // the pointer: the click the press began then never arrived, and the
+    // button had to be pressed a second time. So the field is left by the
+    // click itself, which has what was typed in the draft before it saves.
+    const keepFocus = (e) => e.preventDefault();
+    const leaveField = () => { const a = document.activeElement; if (a instanceof HTMLElement && a.closest('.row.new')) a.blur(); };
     cell.append(
-      iconButton('check', { class: 'primary', title: 'Save', 'aria-label': 'Save', onClick: () => commitNew(ctx) }),
-      iconButton('cross', { title: 'Discard', 'aria-label': 'Discard', onClick: () => { discardNew(); ctx.rerender(); } }),
+      iconButton('check', { class: 'primary', title: 'Save', 'aria-label': 'Save', onMousedown: keepFocus, onClick: () => { leaveField(); commitNew(ctx); } }),
+      iconButton('cross', { title: 'Discard', 'aria-label': 'Discard', onMousedown: keepFocus, onClick: () => { discardNew(); ctx.rerender(); } }),
     );
     return cell;
   }
@@ -569,7 +577,8 @@ export function renderTable(container, opts) {
   });
   // A fixed number of columns squeezes the grid to fit (scale < 1).
   const scale = multi ? columnScale(container, columns, mode, flat, ncols) : 1;
-  table.style.setProperty('--cols', scale < 1 ? scaleTemplate(columns, mode, flat, scale) : gridTemplate(columns, mode, flat, narrow));
+  // (One full table gives up its columns' slack by itself when the window is short of room: columns.js.)
+  table.style.setProperty('--cols', scale < 1 ? scaleTemplate(columns, mode, flat, scale) : gridTemplate(columns, mode, flat, narrow, !multi && mode === 'full'));
   if (scale < 1) table.dataset.tableScale = scale.toFixed(2);
   // Rows go into `sink`: the table itself, or (several columns) the current
   // unbreakable group of the body.

@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures.js';
+import { test, expect, openFilters, filterStatuses, startingFilters, expectStatuses, expectTemplate, prefsOf, openView } from '../fixtures.js';
 
 // Local-date helper matching the seed script's `today N` (server and browser share a clock here).
 function ymd(offset) {
@@ -12,12 +12,6 @@ const parents = (page) => page.locator('.row.parent:not(.header)');
 const tasks = (page) => page.locator('.row.task:not(.header)');
 const parent = (page, t) => page.locator('.row.parent:not(.header)', { hasText: t });
 const task = (page, t) => page.locator('.row.task:not(.header)', { hasText: t });
-
-async function openFilters(page) {
-  const panel = page.locator('#search-panel');
-  if (!(await panel.isVisible())) await page.locator('#btn-filters').click();
-  await expect(panel).toBeVisible();
-}
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/#/everything');
@@ -186,12 +180,14 @@ test('end date before/after filters', async ({ page }) => {
   await expect(page.locator('[data-search-key="endAfter"]')).toHaveValue('');
 });
 
-test('the Active / Backlog / Ideas templates set the filters; other criteria stack on top', async ({ page }) => {
+test('there are no filter templates: the Filters panel sets them, and other criteria stack on top', async ({ page }) => {
+  // The Active, Backlog and Ideas buttons of earlier versions are gone (bookmarks do that job).
+  await expect(page.locator('.search-preset')).toHaveCount(0);
+  await expect(page.locator('.search-controls > *')).toHaveCount(3); // the search box, Filters and Clear
   await page.locator('#search-text').fill('gutters');
   await expect(tasks(page)).toHaveCount(1);
-  // Active template: status To-Do/In-Progress (+ recently closed); the search still applies.
-  await page.locator('.search-preset[data-preset=active]').click();
-  await expect(page.locator('.search-preset.active')).toHaveAttribute('data-preset', 'active');
+  // What a user starts with: To-Do, In-Progress and Validating (+ recently closed), no empty parents; the search still applies.
+  await startingFilters(page);
   await expect(page.locator('#search-text')).toHaveValue('gutters');
   await expect(tasks(page)).toHaveCount(1);
   await expect(task(page, 'Clean gutters')).toBeVisible();
@@ -202,101 +198,136 @@ test('the Active / Backlog / Ideas templates set the filters; other criteria sta
   await expect(parent(page, 'File taxes')).toBeVisible();      // context for its To-Do task
   await expect(task(page, 'Gather W-2s')).toBeVisible();
   await expect(parent(page, 'Solar panels')).toHaveCount(0);    // no active tasks
-  await expect(page.locator('[data-search-key="hideEmpty"]')).toBeChecked();
-  // The template is reflected in the Filters panel and can be adjusted there.
+  await expect(page.locator('#btn-filters .search-badge')).toHaveText('1'); // the statuses count as one filter
+  // One more status in the panel.
   await openFilters(page);
-  await expect(page.locator('[data-search-key="status:todo"]')).toHaveClass(/active/);
   await expect(page.locator('[data-search-key="recentDays"]')).toHaveValue('14');
   await page.locator('[data-search-key="status:backlog"]').click();
   await expect(task(page, 'Service lawnmower')).toBeVisible();
-  await expect(page.locator('.search-preset.active')).toHaveCount(0); // no longer exactly a template
-  // Backlog template: backlog status; Ongoing rows stay so backlog items can be added to them.
-  await page.locator('.search-preset[data-preset=backlog]').click();
+  await page.keyboard.press('Escape');
+  // The backlog alone, empty parents kept: Ongoing rows stay so backlog items can be added to them.
+  await filterStatuses(page, ['backlog']);
   await expect(parent(page, 'File taxes')).toBeVisible();
   await expect(task(page, 'Gather W-2s')).toHaveCount(0);       // todo task of a backlog project
   await expect(task(page, 'Service lawnmower')).toBeVisible();  // backlog task under an Ongoing
   await expect(parent(page, 'Finance')).toBeVisible();          // Ongoing without backlog tasks, still listed
   await expect(task(page, 'Paint walls')).toBeVisible();        // backlog task under an in-progress project
-  await expect(page.locator('#btn-new-ongoing')).toBeEnabled();
+  // The filters survive a reload (from #/, since a filter address would apply itself afresh).
+  await page.goto('/#/');
+  await page.reload();
+  await expectStatuses(page, ['backlog']);
+  await expect(task(page, 'Service lawnmower')).toBeVisible();
+  await expect(task(page, 'Clean gutters')).toHaveCount(0);
   // Clear = no filters at all.
   await page.locator('#btn-search-clear').click();
   await expect(parents(page)).toHaveCount(7);
-  await expect(page.locator('.search-preset.active')).toHaveCount(0);
+  await expectStatuses(page, []);
+  await expect(page.locator('#btn-filters .search-badge')).toHaveCount(0);
+  await expect(page.locator('#btn-search-clear')).toBeDisabled();
 });
 
-test('the templates are toggles that combine; clearing one, the lit set and persistence', async ({ page }) => {
-  const lit = () => page.locator('.search-preset[aria-pressed=true]');
-  const baselineTasks = await tasks(page).count();
-  // #/everything lights nothing. Active on its own hides empty parents.
-  await expect(lit()).toHaveCount(0);
-  await page.locator('.search-preset[data-preset=active]').click();
-  await expect(lit()).toHaveCount(1);
-  await expect(parent(page, 'Solar panels')).toHaveCount(0); // no active tasks
-  await expect(task(page, 'Service lawnmower')).toHaveCount(0); // backlog
-  // Active + Backlog: both statuses show, empty Ongoing/Project rows stay.
-  await page.locator('.search-preset[data-preset=backlog]').click();
-  await expect(lit()).toHaveCount(2);
-  await expect(page.locator('.search-preset[data-preset=active]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.search-preset[data-preset=backlog]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(task(page, 'Clean gutters')).toBeVisible();      // todo
-  await expect(task(page, 'Service lawnmower')).toBeVisible();  // backlog
-  await expect(task(page, 'Paint walls')).toBeVisible();        // backlog under an in-progress project
-  await expect(parent(page, 'Finance')).toBeVisible();          // an Ongoing with no matching tasks is kept
-  await expect(parent(page, 'Solar panels')).toHaveCount(0);    // an idea project with only idea tasks matches nothing
-  await expect(page.locator('[data-search-key="hideEmpty"]')).not.toBeChecked();
-  await expect(page.locator('#btn-filters .search-badge')).toHaveText('1'); // the statuses count as one filter
-  await openFilters(page);
-  await expect(page.locator('[data-search-key="status:todo"]')).toHaveClass(/active/);
-  await expect(page.locator('[data-search-key="status:backlog"]')).toHaveClass(/active/);
-  await expect(page.locator('[data-search-key="status:idea"]')).not.toHaveClass(/active/);
-  await expect(page.locator('[data-search-key="recentDays"]')).toHaveValue('14');
-  await page.keyboard.press('Escape');
-  // The combination survives a reload (from #/, since a filter route would apply itself afresh).
-  await page.goto('/#/');
-  await page.reload();
-  await expect(lit()).toHaveCount(2);
-  await expect(task(page, 'Service lawnmower')).toBeVisible();
-  // Clicking a lit template clears it: Backlog alone (hide-empty off, closed-within off).
-  await page.locator('.search-preset[data-preset=active]').click();
-  await expect(lit()).toHaveCount(1);
-  await expect(page.locator('.search-preset[data-preset=backlog]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(task(page, 'Clean gutters')).toHaveCount(0);
-  await expect(task(page, 'Service lawnmower')).toBeVisible();
-  await expect(parent(page, 'Finance')).toBeVisible(); // an Ongoing without backlog tasks stays
-  await openFilters(page);
-  await expect(page.locator('[data-search-key="recentDays"]')).toHaveValue('');
-  await page.keyboard.press('Escape');
-  // All three: every status, so everything shows.
-  await page.locator('.search-preset[data-preset=active]').click();
-  await page.locator('.search-preset[data-preset=ideas]').click();
-  await expect(lit()).toHaveCount(3);
-  await expect(parents(page)).toHaveCount(7);
-  await expect(tasks(page)).toHaveCount(baselineTasks);
-  // A manual change that equals a combination lights it; any other change lights none.
-  await openFilters(page);
-  await page.locator('[data-search-key="status:idea"]').click();
-  await expect(lit()).toHaveCount(2); // Active + Backlog again
-  await page.locator('[data-search-key="recentDays"]').fill('3');
-  await page.locator('[data-search-key="recentDays"]').press('Enter');
-  await expect(lit()).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  // Turning the last template off leaves no status filter at all.
-  await page.locator('.search-preset[data-preset=ideas]').click();
-  await expect(lit()).toHaveCount(1);
-  await page.locator('.search-preset[data-preset=ideas]').click();
-  await expect(lit()).toHaveCount(0);
-  await expect(page.locator('#btn-filters .search-badge')).toHaveCount(0);
-  await expect(parents(page)).toHaveCount(7);
-  // Other criteria survive a template click; the routes still apply exactly one template.
+test('the old filter addresses still set exactly that filter, and keep the other criteria', async ({ page }) => {
   await page.locator('#search-text').fill('lawn');
-  await page.locator('.search-preset[data-preset=backlog]').click();
+  await page.goto('/#/backlog');
+  await expectTemplate(page, 'backlog');
   await expect(page.locator('#search-text')).toHaveValue('lawn');
   await expect(tasks(page)).toHaveCount(1);
-  await page.locator('.search-preset[data-preset=active]').click();
-  await expect(lit()).toHaveCount(2);
+  await page.locator('#search-text').fill('');
   await page.goto('/#/ideas');
-  await expect(lit()).toHaveCount(1);
-  await expect(page.locator('.search-preset[data-preset=ideas]')).toHaveAttribute('aria-pressed', 'true');
+  await expectTemplate(page, 'ideas');
+  await expect(parent(page, 'Solar panels')).toBeVisible();
+  await page.goto('/#/active');
+  await expectTemplate(page, 'active');
+  await expect(page.locator('[data-search-key="hideEmpty"]')).toBeChecked();
+  await expect(page.locator('[data-search-key="recentDays"]')).toHaveValue('14');
+  await page.goto('/#/all');
+  await expectStatuses(page, []);
+  await expect(parents(page)).toHaveCount(7);
+});
+
+test('Filters narrow to the Ongoing and Project rows picked, any number of them, and their tasks', async ({ page, request }) => {
+  const all = await (await request.get('/api/items')).json();
+  const id = (title) => all.find((i) => i.title === title).id;
+  const picked = [id('Finance'), id('Kitchen remodel')].sort((a, b) => a - b);
+  const parentsOfTasks = () => tasks(page).evaluateAll((rows) => [...new Set(rows.map((r) => Number(r.dataset.parent)))].sort((a, b) => a - b));
+
+  await openFilters(page);
+  const pick = page.locator('#filter-parents');
+  await expect(pick).toHaveText('Ongoing / Project');
+  await expect(page.locator('.search-parents .search-label')).toHaveText('Tasks of');
+  await pick.click();
+  const list = page.locator('.multi-panel');
+  await expect(list.locator('.multi-opt')).toHaveCount(7); // every Ongoing and Project, grouped
+  await expect(list.locator('.multi-group')).toHaveText(['Ongoing', 'Projects']);
+  // One, then another: the list and the panel stay open while boxes are ticked.
+  await list.locator('.multi-opt', { hasText: 'Finance' }).click();
+  await expect(parents(page)).toHaveCount(1);
+  await expect(parent(page, 'Finance')).toBeVisible();
+  await expect(list).toBeVisible();
+  await expect(page.locator('#search-panel')).toBeVisible();
+  await list.locator('.multi-opt', { hasText: 'Kitchen remodel' }).click();
+  await expect(parents(page)).toHaveCount(2);
+  await expect(parent(page, 'Kitchen remodel')).toBeVisible();
+  expect(await parentsOfTasks()).toEqual(picked);
+  const shown = 2 + await tasks(page).count();
+  await expect(page.locator('#search-count')).toHaveText(`${shown} items match`);
+  await expect(pick.locator('.badge')).toHaveText('2');
+  await expect(pick).toHaveAttribute('title', /Finance.*Kitchen remodel/);
+  await expect(page.locator('#btn-filters .search-badge')).toHaveText('1');
+  await expect.poll(async () => JSON.parse((await prefsOf(request)).filters).parents).toEqual(picked);
+  await expect(page.locator('#toast')).toBeHidden(); // the server took them
+  // The list's own search box narrows the list, not the page.
+  await list.locator('.multi-search').fill('garden');
+  await expect(list.locator('.multi-opt')).toHaveCount(1);
+  await expect(parents(page)).toHaveCount(2);
+  // Escape shuts the list, then the panel.
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(page.locator('#search-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#search-panel')).toBeHidden();
+
+  // The other filters and the search stack on top.
+  await page.locator('#search-text').fill('budget');
+  await expect(tasks(page)).toHaveCount(1);
+  await expect(task(page, 'Review budget')).toBeVisible();
+  await page.locator('#search-text').fill('');
+  await expect(parents(page)).toHaveCount(2);
+  // Flat: the tasks of those two and no others; the Timeline and the Matrix list the same.
+  await page.locator('#btn-flat').click();
+  await expect(page.locator('.table.items.flat')).toBeVisible();
+  expect(await tasks(page).count()).toBe(shown - 2);
+  expect(await parentsOfTasks()).toEqual(picked);
+  await openView(page, 'matrix');
+  expect(await parentsOfTasks()).toEqual(picked);
+  await openView(page, 'table');
+  await page.locator('#btn-nested').click();
+  // Remembered across a reload.
+  await page.goto('/#/');
+  await page.reload();
+  await expect(parents(page)).toHaveCount(2);
+  await expect(page.locator('#filter-parents .badge')).toHaveText('2');
+  // A parent that is no longer there picks nothing; when none of them is, the filter is off.
+  const me = (await (await request.get('/api/me')).json()).user;
+  const stored = JSON.parse((await prefsOf(request)).filters);
+  await request.patch(`/api/users/${me.id}/prefs`, { data: { filters: JSON.stringify({ ...stored, parents: [picked[0], 999999] }) } });
+  await page.reload();
+  await expect(parents(page)).toHaveCount(1);
+  await request.patch(`/api/users/${me.id}/prefs`, { data: { filters: JSON.stringify({ ...stored, parents: [999999] }) } });
+  await page.reload();
+  await expect(parents(page)).toHaveCount(7);
+  await expect(page.locator('#btn-filters .search-badge')).toHaveCount(0);
+  await expect(page.locator('#btn-search-clear')).toBeDisabled();
+  // Clear takes the choice away with the rest.
+  await openFilters(page);
+  await page.locator('#filter-parents').click();
+  await page.locator('.multi-panel .multi-opt', { hasText: 'Maintenance' }).click();
+  await expect(parents(page)).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.locator('#btn-search-clear').click();
+  await expect(parents(page)).toHaveCount(7);
+  await expect(page.locator('#filter-parents .badge')).toBeHidden();
 });
 
 test('typing in the search box keeps the caret where it is across the re-renders it triggers', async ({ page }) => {
