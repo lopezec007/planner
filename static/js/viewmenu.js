@@ -1,14 +1,19 @@
 // The View menu: one button at the end of the title bar for how the items
-// are laid out, so the bar stays on one line on a smaller window. In its
+// are shown, so the bar stays on one line on a smaller window. In its
 // panel: Nested | Flat, Wide | Narrow | Columns (with the number of columns
-// while Columns is on) and History. The choices are the user's preferences;
+// while Columns is on), History, and the Sort, Columns and Colours menus as
+// sections (ctx.sections: the slots sort.js, columns.js and colors.js drew
+// their button and panel into; here the button is the section's heading and
+// the panel opens beneath it). The choices are the user's preferences;
 // pages/items.js reads and writes them.
 //
 // ctx = { flat, width ('wide' | 'narrow' | 'multicol'), tableView, columnCount,
-//         history, historyHint,
+//         history, historyHint, sections,
 //         setFlat(on), setWidth(width), setColumnCount(value), setHistory(on) }
 //
-// A choice shuts the panel: it is over the table the choice has just redrawn.
+// A choice of layout, width or History shuts the panel: it is over the table
+// the choice has just redrawn. The sections stay open while they are used
+// (several columns ticked, a sort put together).
 
 import { el } from './util.js';
 import { icon } from './icons.js';
@@ -28,7 +33,7 @@ export function renderViewMenu(slot, ctx) {
   const btn = el('button', {
     type: 'button', id: 'btn-view', class: ctx.history ? 'active' : '', 'aria-expanded': open ? 'true' : 'false',
     'aria-controls': 'view-panel', 'aria-label': 'View',
-    title: `View: ${summary}. Layout, table width and History.`,
+    title: `View: ${summary}. Layout, table width, History, sort, columns and colours.`,
     onClick: () => setOpen(!open),
   }, icon('view'));
   const panel = el('div', { class: 'sort-panel view-panel', id: 'view-panel', hidden: !open, role: 'group', 'aria-label': 'View' });
@@ -84,7 +89,12 @@ export function renderViewMenu(slot, ctx) {
     row('Width', tableView ? WIDTH_NAME[ctx.width] : 'Table view only', width, count),
     row('History', ctx.history ? 'On' : 'Off', history),
     el('p', { class: 'colors-note' }, ctx.historyHint),
+    // Sort, Columns and Colours: each a heading that opens its choices
+    // beneath it (one at a time), drawn by sort.js, columns.js and colors.js.
+    el('div', { class: 'view-sections' }, ctx.sections),
   );
+  // Lit while anything is other than as it comes: History, a sort, a hidden column, the colours.
+  if (ctx.sections.some((s) => s.querySelector('.menu-wrap > button.active'))) btn.classList.add('active');
   slot.replaceChildren(el('div', { class: 'menu-wrap' }, btn, panel));
   installListeners();
   if (open) place();

@@ -6,6 +6,13 @@ shows these entries when a release is installed, so every release adds its
 own: a `## X.Y.Z (date)` line, then `### Changed` and `### Fixed` with one
 plain line per bullet.
 
+## 2.5.0 (2026-12-22)
+
+### Changed
+- Sort, Columns and Colours are in the View menu at the end of the title bar, each a heading that opens its choices beneath it.
+- The New button is a plus sign; its name is in the tooltip.
+- The title bar's controls fit on one line with the views on a window about 1120 pixels wide or more.
+
 ## 2.4.0 (2026-12-22)
 
 ### Changed

@@ -6,8 +6,8 @@
 // The title bar holds the page's controls: the scratch pad's button, New (a
 // menu: Ongoing or Project), expand and collapse, the search box with the
 // Filters panel and the button that clears both, Bookmarks, how many items
-// match and the effort total, and the Sort, Columns, Colours and View menus
-// (View: Nested | Flat, Wide | Narrow | Columns and History; viewmenu.js).
+// match and the effort total, and the View menu (viewmenu.js): Nested | Flat,
+// Wide | Narrow | Columns, History, and the Sort, Columns and Colours menus.
 //
 // Flat, the table width, collapsed parents, the sort order (and the
 // blocked-last and done-last switches), the filters, History, the Timeline
@@ -109,10 +109,10 @@ export function mount(ctx, currentView) {
 
     // ---- toolbar ----
     toolbar.replaceChildren(scratchButton());
-    // New: a menu of the two kinds of row that stand by themselves (a task
+    // New (a plus): a menu of the two kinds of row that stand by themselves (a task
     // is added from its parent's row). Ongoing is greyed out there (not
     // hidden) while the type filter would hide a new one.
-    toolbar.append(menuButton([icon('plus'), el('span', { class: 'btn-label' }, 'New')], () => {
+    toolbar.append(menuButton(icon('plus'), () => {
       const ongoingOk = typeAllowed('ongoing');
       return [
         {
@@ -165,7 +165,7 @@ export function mount(ctx, currentView) {
     const countSlot = el('div', { class: 'count-slot' });
     const effortSlot = el('div', { class: 'effort-slot', id: 'effort-slot', hidden: true });
     const sortSlot = el('div', { class: 'sort-slot' });
-    toolbar.append(countSlot, effortSlot, sortSlot);
+    toolbar.append(countSlot, effortSlot);
     const sortCtx = {
       sort, blockedLast, closedLast, flat,
       setSort: (keys, all = false) => { prefs.set('sort', all ? keys : mergeSort(keys)); render(); },
@@ -178,7 +178,6 @@ export function mount(ctx, currentView) {
     // the Table view, like Narrow) so the toolbar keeps its shape.
     const tableView = currentView === 'table';
     const columnsSlot = el('div', { class: 'columns-slot' });
-    toolbar.append(columnsSlot);
     renderColumnsMenu(columnsSlot, {
       hidden, flat, enabled: tableView,
       setHidden: (names) => { prefs.set('hidden_cols', names); render(); },
@@ -187,15 +186,15 @@ export function mount(ctx, currentView) {
     // Colours menu: how rows are tinted (the items' own colours or the type
     // colours; tasks in their parent's colour or not).
     const colorsSlot = el('div', { class: 'colors-slot' });
-    toolbar.append(colorsSlot);
     renderColorsMenu(colorsSlot, {
       parentColors: prefs.get('parent_colors'), taskColors: prefs.get('task_colors'),
       setParentColors: (mode) => { prefs.set('parent_colors', mode); render(); },
       setTaskColors: (mode) => { prefs.set('task_colors', mode); render(); },
     });
 
-    // View menu: Nested | Flat, Wide | Narrow | Columns (and how many) and
-    // History, behind one button so the bar keeps to one line.
+    // View menu: Nested | Flat, Wide | Narrow | Columns (and how many),
+    // History and the Sort, Columns and Colours menus above as its sections,
+    // behind one button so the bar keeps to one line.
     // History: done and cancelled items closed longer ago than Settings keeps
     // them are left out of every view (filters.js isRetained) until it is on.
     const history = historyOn();
@@ -205,7 +204,7 @@ export function mount(ctx, currentView) {
     const viewSlot = el('div', { class: 'view-slot' });
     toolbar.append(viewSlot);
     renderViewMenu(viewSlot, {
-      flat, width, tableView, columnCount, history,
+      flat, width, tableView, columnCount, history, sections: [sortSlot, columnsSlot, colorsSlot],
       historyHint: history
         ? `History is on: done and cancelled items show however long ago they were closed. Click to leave out ${old}`
         : `History is off: ${old} are left out (Settings: Keep done and cancelled items for). Click to show them all`,
@@ -230,7 +229,7 @@ export function mount(ctx, currentView) {
     // First-run guidance: nothing to show yet.
     const hint = !state.items.length
       ? el('p', { class: 'hint', id: 'first-run-hint' },
-          'Welcome. Use New in the title bar to create your first Ongoing or Project; the people to give them to are Burrow’s users (their chips are under ', el('a', { href: '#/settings?section=users' }, 'Settings'), ').')
+          'Welcome. Use the + button in the title bar to create your first Ongoing or Project; the people to give them to are Burrow’s users (their chips are under ', el('a', { href: '#/settings?section=users' }, 'Settings'), ').')
       : null;
 
     const tableOpts = {

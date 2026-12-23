@@ -1,4 +1,4 @@
-import { test, expect, openView, pickView } from '../fixtures.js';
+import { test, expect, openView, pickView, viewClick } from '../fixtures.js';
 
 // Icon toolbar with tooltips, tiny sort-position badges, hidable columns,
 // the firm-date pin, attachments beside the dependencies, key-only
@@ -18,7 +18,8 @@ test('toolbar buttons are icons with mouseover descriptions and accessible names
     expect((await b.textContent()).trim().length).toBeLessThan(3); // no words (at most a count)
   }
   // New is the one button in words: a menu of the two kinds of row to add.
-  await expect(page.locator('#btn-new')).toHaveText('New');
+  await expect(page.locator('#btn-new')).toHaveAttribute('aria-label', 'New');
+  await expect(page.locator('#btn-new')).toHaveText('');
   await expect(page.locator('#btn-new')).toHaveAttribute('aria-haspopup', 'menu');
   expect((await page.locator('#btn-new').getAttribute('title')).length).toBeGreaterThan(5);
   await page.locator('#btn-new').click();
@@ -39,7 +40,7 @@ test('toolbar buttons are icons with mouseover descriptions and accessible names
   expect(await lines()).toBe(1);
   expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(60);
   // A narrower window gives them the line under it: two lines, no more.
-  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.setViewportSize({ width: 900, height: 900 });
   await expect(page.locator('.topbar')).toHaveClass(/stacked/);
   expect(await lines()).toBe(2);
   expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(100);
@@ -84,7 +85,7 @@ test('columns can be hidden and shown from the Columns menu, per user, and the d
   await expect(page.locator('.row.header [data-sort="owner"]')).toBeVisible();
   const row = page.locator('.row.task', { hasText: 'Clean gutters' });
   await expect(row.locator('.chip-pick[data-name=owner]')).toBeVisible();
-  await page.locator('#btn-columns').click();
+  await viewClick(page, '#btn-columns');
   await expect(page.locator('#columns-panel')).toBeVisible();
   await page.locator('#columns-panel input[data-column=owner]').uncheck();
   await expect(page.locator('.row.header [data-sort="owner"]')).toHaveCount(0);
@@ -102,13 +103,13 @@ test('columns can be hidden and shown from the Columns menu, per user, and the d
   await expect(page.locator('.table')).toHaveAttribute('data-columns', /^collapse title status assignee/);
   await page.reload();
   await expect(page.locator('.row.header [data-sort="owner"]')).toHaveCount(0); // a preference
-  await page.locator('#btn-columns').click();
+  await viewClick(page, '#btn-columns');
   await page.locator('#columns-panel .columns-all').click();
   await expect(page.locator('.row.header [data-sort="owner"]')).toBeVisible();
   await expect(page.locator('.row.header [data-sort="key"]')).toBeVisible();
   // Flat adds the Ongoing / Project columns to the menu.
   await pickView(page, '#btn-flat');
-  await page.locator('#btn-columns').click();
+  await viewClick(page, '#btn-columns');
   await page.locator('#columns-panel input[data-column=parent]').uncheck();
   await expect(page.locator('.row.header [data-sort="parent"]')).toHaveCount(0);
   await expect(page.locator('.row.task .parent-ref')).toHaveCount(0);

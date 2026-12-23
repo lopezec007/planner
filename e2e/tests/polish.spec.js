@@ -1,4 +1,4 @@
-import { test, expect, become, asSam, prefsOf, resetPrefs, coreUsers, openView, addRow, expectTemplate, expectStatuses, filterStatuses, pickView } from '../fixtures.js';
+import { test, expect, become, asSam, prefsOf, resetPrefs, coreUsers, openView, addRow, expectTemplate, expectStatuses, filterStatuses, pickView, viewClick } from '../fixtures.js';
 
 // Icon groups for Nested/Flat and Wide/Narrow, the Columns popover under its
 // button, the "+" buttons and layout of the dependencies and attachments
@@ -106,7 +106,7 @@ test('Narrow slims the Owner and Assignee columns and gives the room to the titl
 
 test('the Columns panel opens right under its button', async ({ page }) => {
   await page.goto('/#/all');
-  await page.locator('#btn-columns').click();
+  await viewClick(page, '#btn-columns');
   const btn = await page.locator('#btn-columns').boundingBox();
   const panel = await page.locator('#columns-panel').boundingBox();
   expect(panel.y).toBeGreaterThanOrEqual(btn.y + btn.height);
@@ -242,7 +242,7 @@ test('an Ongoing or Project gets a colour of its own from the Colour box of its 
     await expect(page.locator('.color-pop')).toHaveCount(0);
 
     // Colours menu (per user): tasks in their parent's colour.
-    await page.locator('#btn-colors').click();
+    await viewClick(page, '#btn-colors');
     await expect(page.locator('#colors-panel')).toBeVisible();
     const tintVars = () => page.evaluate(() => { const c = getComputedStyle(document.body); return [c.getPropertyValue('--tint-parent').trim(), c.getPropertyValue('--tint-task').trim()]; });
     expect(await tintVars()).toEqual(['16%', '12%']);
@@ -270,7 +270,7 @@ test('an Ongoing or Project gets a colour of its own from the Colour box of its 
     await expect(page.locator('.row.parent', { hasText: 'Kitchen remodel' })).toBeVisible();
     expect(await rowVar(kRow())).toBe(settings.color_project);
     await kRow().locator('.toggle button').click(); // the reload closed the details
-    await page.locator('#btn-colors').click();
+    await viewClick(page, '#btn-colors');
     await page.locator('#colors-panel input[name=parent-colors][value=custom]').check();
     expect(await rowVar(kRow())).toBe('#e15759');
     await page.keyboard.press('Escape');
@@ -317,7 +317,7 @@ test('an Ongoing or Project gets a colour of its own from the Colour box of its 
     await expect.poll(async () => (await byTitle(request, 'Kitchen remodel')).color).toBe('');
     await expect(kDetail().locator('.color-swatch')).toHaveClass(/type/);
     await expect(kDetail().locator('.color-hex')).toHaveText('Project colour');
-    await page.locator('#btn-colors').click();
+    await viewClick(page, '#btn-colors');
     await page.locator('#colors-panel input[name=task-colors][value=type]').check();
     await page.keyboard.press('Escape');
     expect(await bg(kRow())).toBe(before);
@@ -333,7 +333,7 @@ test('a new row takes the tint of the rows around it and is marked by an accent 
   try {
     await request.patch(`/api/items/${kitchen.id}`, { data: { color: '#e15759' } });
     await page.goto('/#/all');
-    await page.locator('#btn-colors').click();
+    await viewClick(page, '#btn-colors');
     await page.locator('#colors-panel input[name=task-colors][value=parent]').check();
     await page.keyboard.press('Escape');
     const kRow = page.locator('.row.parent', { hasText: 'Kitchen remodel' });
@@ -349,7 +349,7 @@ test('a new row takes the tint of the rows around it and is marked by an accent 
     expect(await draft.evaluate((e) => getComputedStyle(e).boxShadow)).not.toBe('none'); // the "unsaved" mark
     await page.locator('button[title=Discard]').click();
     // Task tint instead: the draft follows that too.
-    await page.locator('#btn-colors').click();
+    await viewClick(page, '#btn-colors');
     await page.locator('#colors-panel input[name=task-colors][value=type]').check();
     await page.keyboard.press('Escape');
     await kRow.locator('button[title="Add task"]').click();

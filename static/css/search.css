@@ -88,7 +88,18 @@
 
 /* View menu (js/viewmenu.js): a row per choice, its name and what is chosen
    above the icon buttons. */
-.view-panel { width: 250px; gap: 12px; }
+.view-panel { width: 320px; gap: 12px; max-height: calc(100vh - 64px); overflow-y: auto; }
+/* Sort, Columns and Colours in it: the button each menu draws is a heading
+   across the panel, named by its aria-label, with its count at the end; its
+   panel opens in place beneath it instead of floating. */
+.view-sections { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
+.view-sections > div { display: block; }
+.view-sections .menu-wrap > button { width: 100%; justify-content: flex-start; gap: 8px; padding: 0 8px; }
+.view-sections .menu-wrap > button::after { content: attr(aria-label); order: 1; }
+.view-sections .menu-wrap > button .badge { order: 2; margin-left: auto; }
+.view-sections .sort-panel {
+  position: static; width: auto; margin: 0; padding: 10px 4px 6px 8px; border: none; border-radius: 0; box-shadow: none; background: transparent;
+}
 .view-row { display: flex; flex-direction: column; gap: 4px; }
 .view-current { margin-left: 6px; font-weight: 400; text-transform: none; letter-spacing: 0; }
 .view-controls { display: flex; align-items: center; gap: 8px; }

@@ -1,4 +1,4 @@
-import { test, expect, openView, pickView, openViewMenu } from '../fixtures.js';
+import { test, expect, openView, pickView, openViewMenu, viewClick } from '../fixtures.js';
 
 // The "Columns" width choice: on a window wide enough for two or more copies
 // of the table, the rows continue in further columns beside the first (one
@@ -130,7 +130,7 @@ test('Columns lays the table out in side-by-side columns on a very wide window, 
   await page.setViewportSize(WIDE);
   await expect(page.locator('.table')).toHaveAttribute('data-table-cols', '2');
   // Hiding columns makes room for more of them.
-  await page.locator('#btn-columns').click();
+  await viewClick(page, '#btn-columns');
   for (const c of ['status', 'owner', 'assignee', 'start', 'end', 'effort', 'blocked']) await page.locator(`#columns-panel input[data-column=${c}]`).uncheck();
   await expect(page.locator('.table')).toHaveAttribute('data-table-cols', /^[3-6]$/);
   await page.locator('#columns-panel .columns-all').click();

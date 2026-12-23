@@ -226,7 +226,7 @@ are the way back to 1.x.
    shows in your other tabs at once. A bookmark whose filters name a user
    who has since gone is applied as stored filters are (that filter is
    dropped).
-   **New** in the title bar opens a menu: **Ongoing** or **Project** adds a
+   The **+** button (New) in the title bar opens a menu: **Ongoing** or **Project** adds a
    blank row; fill in the title (required) and anything else, then press
    Enter or the ✓ button (✕ or Escape discards; one click on either is
    enough wherever the cursor is, the description included). A new project or task starts in the
@@ -297,7 +297,8 @@ are the way back to 1.x.
    own parent's tasks). The ⇄ button on a task row moves it to another
    Ongoing or Project (it goes last there), through the same kind of
    search box as the dependencies. The **View** menu (the sliders at the end
-   of the title bar) holds the layout, the width and History, so that the
+   of the title bar) holds the layout, the width, History and the Sort, Columns and Colours
+   menus (each a heading that opens its choices beneath it), so that the
    title bar's controls stay on one line on a smaller window. Its
    **Wide / Narrow / Columns** icons
    choose the table's width: Wide uses the whole window, Narrow caps the

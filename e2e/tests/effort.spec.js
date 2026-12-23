@@ -1,4 +1,4 @@
-import { test, expect, openView, pickView } from '../fixtures.js';
+import { test, expect, openView, pickView, viewClick } from '../fixtures.js';
 
 // The Effort column (a dropdown of the configured durations on task rows,
 // sums on parent rows and in the header) and the "Effort options" block in
@@ -47,8 +47,8 @@ test('a task picks its effort from the configured options; parents and the toolb
   const total = page.locator('#effort-total');
   await expect(total).toHaveText('3h 30m');
   await expect(page.locator('#effort-slot')).toHaveAttribute('title', /3h 30m of effort over the tasks in view that are not done or cancelled; 4h in done or cancelled tasks/);
-  // The badge sits in the page header just before the Sort button, on the same line.
-  const badge = await total.boundingBox(), sortBtn = await page.locator('#btn-sort').boundingBox();
+  // The badge sits in the page header just before the View button, on the same line.
+  const badge = await total.boundingBox(), sortBtn = await page.locator('#btn-view').boundingBox();
   expect(badge.x + badge.width).toBeLessThanOrEqual(sortBtn.x);
   expect(badge.x + badge.width).toBeGreaterThan(sortBtn.x - 40);
   expect(Math.abs((badge.y + badge.height / 2) - (sortBtn.y + sortBtn.height / 2))).toBeLessThan(4);
@@ -97,7 +97,7 @@ test('a task picks its effort from the configured options; parents and the toolb
   await expect(page.locator('#effort-total')).toHaveText('3h 30m');
   await openView(page, 'table');
   // The column can be hidden from the Columns menu.
-  await page.locator('#btn-columns').click();
+  await viewClick(page, '#btn-columns');
   await page.locator('#columns-panel input[data-column=effort]').uncheck();
   await expect(page.locator('.row.header [data-sort="effort"]')).toHaveCount(0);
   await page.locator('#columns-panel input[data-column=effort]').check();

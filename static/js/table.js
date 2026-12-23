@@ -328,7 +328,7 @@ function rowClasses(item, kind, expanded) {
 
 function dragHandle(ctx) {
   if (ctx.sorting) {
-    return el('span', { class: 'drag-handle disabled', title: 'Rows cannot be dragged while sorted by a column or with blocked or done / cancelled items last; choose User-defined in the Sort menu to reorder', 'aria-hidden': 'true' }, icon('grip'));
+    return el('span', { class: 'drag-handle disabled', title: 'Rows cannot be dragged while sorted by a column or with blocked or done / cancelled items last; choose User-defined under Sort in the View menu to reorder', 'aria-hidden': 'true' }, icon('grip'));
   }
   return el('span', { class: 'drag-handle', title: 'Drag to reorder', draggable: 'true', 'aria-label': 'Drag to reorder' }, icon('grip'));
 }

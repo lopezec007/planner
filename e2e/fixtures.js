@@ -119,6 +119,14 @@ export async function pickView(page, selector) {
   await expect(page.locator('#view-panel')).toBeHidden();
 }
 
+/** Click something in the View menu that leaves it open: the heading of its
+ *  Sort, Columns or Colours section ('#btn-sort', ...), which opens or shuts
+ *  that section. */
+export async function viewClick(page, selector) {
+  await openViewMenu(page);
+  await page.locator(selector).click();
+}
+
 // The Filters panel. There are no filter buttons beside it any more (the
 // Active, Backlog and Ideas templates of earlier versions): a test that
 // wants those filters sets them here, as a user would.

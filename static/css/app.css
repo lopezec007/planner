@@ -48,8 +48,7 @@ body.tasks-by-parent { --tint-parent: 34%; --tint-task: 9%; }
   font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
   background: var(--accent); color: var(--accent-fg);
 }
-/* New (pages/items.js): the plus and the word; its menu is Burrow's. */
-.toolbar #btn-new { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px 0 8px; font-weight: 600; }
+/* New (pages/items.js) is a plus, an icon button like the others; its menu is Burrow's. */
 /* How many items match the search and the filters, before the effort total. */
 .toolbar .count-slot { display: flex; align-items: center; white-space: nowrap; }
 .toolbar .count-slot:has(> [hidden]) { display: none; }

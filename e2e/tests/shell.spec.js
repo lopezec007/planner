@@ -137,15 +137,15 @@ test('the title bar stays put, and the table header pins just under it', async (
 });
 
 test('opening a panel of the toolbar leaves the title bar as it was laid out', async ({ page }) => {
-  // The shell lays the bar out from what is in it, and the Filters, Sort,
-  // Columns and Colours panels are in it: a tall one once made controls that
+  // The shell lays the bar out from what is in it, and the Filters and View
+  // panels (View with its Sort, Columns and Colours sections) are in it: a tall one once made controls that
   // had a line of their own wrap beside the views instead, and a wide one
   // must not send controls that fit beside the views to a line of their own.
   const layout = () => page.evaluate(() => {
     const bar = document.querySelector('.topbar'), tools = document.querySelector('#toolbar');
     return `${bar.classList.contains('stacked') ? 'stacked' : 'one line'}, bar ${bar.offsetHeight}px, controls ${tools.offsetHeight}px`;
   });
-  for (const [width, filters, want] of [[1500, '', /^one line, bar \d+px, controls 3\dpx$/], [1340, '{}', /^one line/], [1200, '', /^stacked, bar \d+px, controls 3\dpx$/], [1150, '', /^stacked, bar \d+px, controls 3\dpx$/]]) {
+  for (const [width, filters, want] of [[1500, '', /^one line, bar \d+px, controls 3\dpx$/], [1340, '{}', /^one line/], [1050, '', /^stacked, bar \d+px, controls 3\dpx$/], [950, '', /^stacked, bar \d+px, controls 3\dpx$/]]) {
     await resetPrefs(page.request, { filters });
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/#/table');
@@ -153,11 +153,18 @@ test('opening a panel of the toolbar leaves the title bar as it was laid out', a
     await expect(page.locator('.row.task').first()).toBeVisible();
     const rest = await layout();
     expect(rest, `${width}px at rest`).toMatch(want);
-    for (const id of ['btn-filters', 'btn-sort', 'btn-columns', 'btn-colors']) {
+    for (const id of ['btn-filters', 'btn-view']) {
       await page.locator(`#${id}`).click();
       await expect(page.locator(`#${id}`)).toHaveAttribute('aria-expanded', 'true');
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       expect(await layout(), `${width}px with ${id} open`).toBe(rest);
+      // The View menu's sections (Sort, Columns, Colours) open inside it.
+      if (id === 'btn-view') for (const section of ['btn-sort', 'btn-columns', 'btn-colors']) {
+        await page.locator(`#${section}`).click();
+        await expect(page.locator(`#${section}`)).toHaveAttribute('aria-expanded', 'true');
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        expect(await layout(), `${width}px with ${section} open`).toBe(rest);
+      }
       if (id === 'btn-filters') {
         // The panel hangs under its button, at the button's left edge.
         const b = await page.locator('#btn-filters').boundingBox(), p = await page.locator('#search-panel').boundingBox();
@@ -210,7 +217,7 @@ test('on a phone the bar wraps onto lines of its own and nothing of it spills si
   const bar = await page.locator('.topbar').boundingBox();
   expect(bar.x).toBe(0);
   expect(bar.width).toBe(400);
-  for (const id of ['#btn-burrow', '.brand', '#nav a[href="#/matrix"]', '#btn-settings', '#user-menu', '#btn-new', '#btn-filters', '#btn-sort', '#btn-view']) {
+  for (const id of ['#btn-burrow', '.brand', '#nav a[href="#/matrix"]', '#btn-settings', '#user-menu', '#btn-new', '#btn-filters', '#btn-view']) {
     const b = await page.locator(`.topbar ${id}`).boundingBox();
     expect(b.x, id).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width, id).toBeLessThanOrEqual(400);

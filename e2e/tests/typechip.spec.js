@@ -1,4 +1,4 @@
-import { test, expect, openView, pickView } from '../fixtures.js';
+import { test, expect, openView, pickView, viewClick } from '../fixtures.js';
 
 // Ongoing and Project keys are chips with a type glyph, so the two kinds of
 // parent are told apart even when both rows carry colours of their own. The
@@ -67,7 +67,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     // on rows: the row turns to the type colour, the chip to the item's own
     // (with a text colour that contrasts with it). The glyph still tells the type.
     const own = { ...project, color: '#e15759' };
-    await page.locator('#btn-colors').click();
+    await viewClick(page, '#btn-colors');
     await expect(page.locator('#colors-panel')).toContainText('their own colour on the key chip');
     await page.locator('#colors-panel input[name=parent-colors][value=type]').check();
     expect(await rowVar(kRow())).toBe(settings.color_project);
@@ -89,7 +89,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await page.mouse.move(5, 5);
     await openView(page, 'table');
     await pickView(page, '#btn-nested');
-    await page.locator('#btn-colors').click();
+    await viewClick(page, '#btn-colors');
     await page.locator('#colors-panel input[name=parent-colors][value=custom]').check();
     await expectChip(kRow().locator('.key .type-chip'), project); // back to the type colour
     await page.locator('#colors-panel input[name=task-colors][value=parent]').check();

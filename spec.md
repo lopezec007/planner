@@ -207,9 +207,11 @@ a caret at the far left of each "Ongoing"/"Project" row collapses its tasks (rem
 count shown after a collapsed parent's title is of the tasks that pass the current filters, and a second pair of
 buttons at the top collapses or expands the tasks of every parent at once.
 
-The last button of the title bar opens a "View" menu, which holds the layout, the table's width and History
-(see "Statuses" for what History shows), so that the title bar's controls fit on one line on a smaller window;
-a choice closes the menu.
+The last button of the title bar opens a "View" menu, which holds the layout, the table's width, History
+(see "Statuses" for what History shows) and the Sort, Columns and Colours menus, so that the title bar's controls
+fit on one line on a smaller window.  A choice of layout, width or History closes the menu; Sort, Columns and
+Colours are headings in it that open their choices beneath them, and stay open while they are used.  The button
+that adds an "Ongoing" or a "Project" is a plus sign.
 
 A "Nested / Flat" icon pair in the View menu (next to the "Wide / Narrow / Columns" group, both like the view switch) chooses the layout:
 "Flat" removes the "Ongoing"/"Project" rows and shows that information within each task row instead, in the column
@@ -315,7 +317,7 @@ chip names a task's parent in the Timeline and Matrix tooltips.
 
 Every "Ongoing" and "Project" may be given a colour of its own (a "Colour" box in its expanded row opens a palette,
 a custom colour, or back to none); the colour is stored with the item and shared by everyone.  How it shows is per
-user, in a "Colours" menu in the toolbar: "Ongoing"/"Project" rows tinted with their own colour when they have one
+user, in the "Colours" section of the View menu: "Ongoing"/"Project" rows tinted with their own colour when they have one
 (otherwise, or when the user prefers it, the per-type colour from Settings, which is the default look), and task
 rows tinted either with the Task colour from Settings (default) or with their "Ongoing"/"Project" colour; in the
 latter case parent rows are tinted much more strongly than their tasks so the two remain distinct.  A row's

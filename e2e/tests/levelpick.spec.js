@@ -57,6 +57,7 @@ test('a click opens the list of every value with its description; a click on one
   await option(page, 7).click();
   await expect(list(page)).toHaveCount(0);
   await expect.poll(() => stored(request, 'urgency')).toBe(7);
+  await redrawn(page, 'urgency');
   await expect(cell(page, 'urgency')).toHaveValue('7');
   await expect(cell(page, 'urgency')).toBeFocused(); // the cell keeps the focus
   await expect(cell(page, 'urgency')).toHaveAttribute('title', 'Urgency 7: This week');
@@ -74,6 +75,11 @@ test('a click opens the list of every value with its description; a click on one
   expect(await stored(request, 'importance')).toBe(5);
 });
 
+// A value picked from the list is saved and the table drawn again, a moment
+// later; the box that was picked in carries a mark until then. A key pressed
+// before the redraw can lose the focus to it, so the tests wait for it.
+const redrawn = (page, field) => expect(cell(page, field)).not.toHaveAttribute('data-level-picked');
+
 test('from the keyboard: Space or Alt+Down opens it, the arrows move, Enter picks, Escape closes; Tab goes on as before', async ({ page, request }) => {
   await page.goto('/#/all');
   await cell(page, 'importance').focus();
@@ -88,6 +94,7 @@ test('from the keyboard: Space or Alt+Down opens it, the arrows move, Enter pick
   await page.keyboard.press('Enter');
   await expect(list(page)).toHaveCount(0);
   await expect.poll(() => stored(request, 'importance')).toBe(7);
+  await redrawn(page, 'importance');
   await expect(cell(page, 'importance')).toBeFocused();
 
   // Alt+Down opens; End goes to the lowest; Escape closes without a change.
@@ -106,6 +113,7 @@ test('from the keyboard: Space or Alt+Down opens it, the arrows move, Enter pick
   await page.keyboard.press('Home');
   await page.keyboard.press('Enter');
   await expect.poll(() => stored(request, 'importance')).toBe(10);
+  await redrawn(page, 'importance');
 
   // Tab with the list open closes it and moves on to the next cell, as without it.
   await expect(cell(page, 'importance')).toBeFocused();
@@ -127,11 +135,13 @@ test('the single keys set the value at once, with the list closed or open', asyn
   await cell(page, 'urgency').focus();
   await page.keyboard.press('3');
   await expect.poll(() => stored(request, 'urgency')).toBe(3);
+  await redrawn(page, 'urgency');
   await expect(cell(page, 'urgency')).toHaveValue('3');
   await expect(list(page)).toHaveCount(0);
   await cell(page, 'urgency').focus();
   await page.keyboard.press('~');
   await expect.poll(() => stored(request, 'urgency')).toBe(10);
+  await redrawn(page, 'urgency');
   await expect(list(page)).toHaveCount(0);
 
   // Open: the key sets the value and closes the list.
@@ -140,12 +150,14 @@ test('the single keys set the value at once, with the list closed or open', asyn
   await page.keyboard.press('8');
   await expect(list(page)).toHaveCount(0);
   await expect.poll(() => stored(request, 'urgency')).toBe(8);
+  await redrawn(page, 'urgency');
   await expect(cell(page, 'urgency')).toHaveValue('8');
   await cell(page, 'importance').click();
   await expect(list(page)).toBeVisible();
   await page.keyboard.press('-');
   await expect(list(page)).toHaveCount(0);
   await expect.poll(() => stored(request, 'importance')).toBe(-1);
+  await redrawn(page, 'importance');
   await expect(cell(page, 'importance')).toHaveValue('-1');
   // Anything else typed with the list open is refused, as without it.
   await cell(page, 'importance').click();
@@ -154,6 +166,7 @@ test('the single keys set the value at once, with the list closed or open', asyn
   await expect(cell(page, 'importance')).toHaveValue('-1');
   await page.keyboard.press('`'); // 10, the ~ key unshifted
   await expect.poll(() => stored(request, 'importance')).toBe(10);
+  await redrawn(page, 'importance');
   // Urgency has no -1, with the list open or not.
   await cell(page, 'urgency').click();
   await page.keyboard.press('-');
@@ -187,6 +200,7 @@ test('the new-row editor, Flat and the multi-column table have it too', async ({
   await cell(page, 'urgency').click();
   await option(page, 3).click();
   await expect.poll(() => stored(request, 'urgency')).toBe(3);
+  await redrawn(page, 'urgency');
   await pickView(page, '#btn-nested');
 
   // Several columns side by side.
@@ -197,5 +211,6 @@ test('the new-row editor, Flat and the multi-column table have it too', async ({
   await expect(list(page)).toBeVisible();
   await option(page, 8).click();
   await expect.poll(() => stored(request, 'importance')).toBe(8);
+  await redrawn(page, 'importance');
   await expect(page.locator('.table')).toHaveClass(/multicol/);
 });

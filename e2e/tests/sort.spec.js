@@ -1,4 +1,4 @@
-import { test, expect, pickView } from '../fixtures.js';
+import { test, expect, pickView, viewClick } from '../fixtures.js';
 
 // Column sorting (headers clicked in order build a multi-column sort), the
 // Sort menu with its User-defined reset, "blocked items last" and "done /
@@ -53,7 +53,7 @@ test('headers clicked in sequence build a multi-column sort, shown in the menu a
   expect(parents.indexOf('Kitchen remodel')).toBeLessThan(parents.indexOf('Finance'));
 
   // The menu lists the columns in order; flipping the second one reverses the tie-break.
-  await page.locator('#btn-sort').click();
+  await viewClick(page, '#btn-sort');
   await expect(page.locator('#sort-panel')).toBeVisible();
   await expect(page.locator('#sort-panel .sort-item')).toHaveCount(2);
   await expect(page.locator('#sort-panel .sort-item').nth(0)).toContainText('Assignee');
@@ -67,7 +67,7 @@ test('headers clicked in sequence build a multi-column sort, shown in the menu a
   await expect(header(page, 'title')).toHaveAttribute('aria-sort', 'descending');
 
   // User-defined in the menu clears the whole sort.
-  await page.locator('#btn-sort').click();
+  await viewClick(page, '#btn-sort');
   await page.locator('#sort-panel input[value="user"]').check();
   await expect(page.locator('#sort-badge')).toHaveCount(0);
   await expect.poll(() => taskTitles(page, kitchen.id)).toEqual(['Demo old cabinets', 'Order countertops', 'Electrical rough-in', 'Paint walls', 'Choose backsplash']);
@@ -77,7 +77,7 @@ test('blocked items last applies whatever the sort, to tasks and to parents', as
   const fin = await byTitle(request, 'Finance');
   await page.goto('/#/all');
   await expect.poll(() => taskTitles(page, fin.id)).toEqual(['Pay insurance', 'Review budget']); // Pay insurance is blocked
-  await page.locator('#btn-sort').click();
+  await viewClick(page, '#btn-sort');
   await page.locator('#sort-blocked-last').check();
   await expect.poll(() => taskTitles(page, fin.id)).toEqual(['Review budget', 'Pay insurance']);
   // Spring garden is blocked by Kitchen remodel (in progress): it sinks below the other parents.
@@ -89,7 +89,7 @@ test('blocked items last applies whatever the sort, to tasks and to parents', as
   await expect(page.locator('#sort-panel')).toBeHidden();
   await header(page, 'urgency').click(); // descending at once
   await expect.poll(() => taskTitles(page, fin.id)).toEqual(['Review budget', 'Pay insurance']);
-  await page.locator('#btn-sort').click();
+  await viewClick(page, '#btn-sort');
   await page.locator('#sort-blocked-last').uncheck();
   await expect.poll(() => taskTitles(page, fin.id)).toEqual(['Pay insurance', 'Review budget']);
   await page.keyboard.press('Escape');
@@ -104,7 +104,7 @@ test('done / cancelled items last sinks closed items, alone and below the blocke
   // User order: Demo (done), Order countertops, Electrical rough-in (blocked), Paint walls (blocked), Choose backsplash (cancelled).
   const userOrder = ['Demo old cabinets', 'Order countertops', 'Electrical rough-in', 'Paint walls', 'Choose backsplash'];
   await expect.poll(() => taskTitles(page, kitchen.id)).toEqual(userOrder);
-  await page.locator('#btn-sort').click();
+  await viewClick(page, '#btn-sort');
   await page.locator('#sort-closed-last').check();
   await expect.poll(() => taskTitles(page, kitchen.id)).toEqual(['Order countertops', 'Electrical rough-in', 'Paint walls', 'Demo old cabinets', 'Choose backsplash']);
   // The switch alone counts as sorting: no dragging, the button lit, the title says so.
@@ -136,7 +136,7 @@ test('done / cancelled items last sinks closed items, alone and below the blocke
   // The preference survives a reload; off again restores the user order and dragging.
   await page.reload();
   await expect.poll(() => taskTitles(page, kitchen.id)).toEqual(['Order countertops', 'Electrical rough-in', 'Paint walls', 'Demo old cabinets', 'Choose backsplash']);
-  await page.locator('#btn-sort').click();
+  await viewClick(page, '#btn-sort');
   await expect(page.locator('#sort-closed-last')).toBeChecked();
   await page.locator('#sort-closed-last').uncheck();
   await page.locator('#sort-blocked-last').uncheck();
@@ -197,7 +197,7 @@ test('removing the last visible sort column outside Flat keeps the set-aside Ong
   await expect(header(page, 'parent').locator('.sort-index')).toHaveText('1');
   // User-defined in the Sort menu clears everything, set-aside columns included.
   await pickView(page, '#btn-nested');
-  await page.locator('#btn-sort').click();
+  await viewClick(page, '#btn-sort');
   await page.locator('#sort-panel input[name=sort-mode][value=user]').check();
   await page.keyboard.press('Escape');
   await pickView(page, '#btn-flat');
