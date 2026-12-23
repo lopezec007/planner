@@ -1,4 +1,4 @@
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, pickView } from '../fixtures.js';
 
 // The Effort column (a dropdown of the configured durations on task rows,
 // sums on parent rows and in the header) and the "Effort options" block in
@@ -86,11 +86,11 @@ test('a task picks its effort from the configured options; parents and the toolb
 
   // Flat shows the column and the same total; the Timeline keeps the total (the filters apply there too).
   await page.goto('/#/all');
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('.table.flat .row.header [data-sort="effort"]')).toBeVisible();
   await expect(page.locator('#effort-total')).toHaveText('3h 30m');
   await expect(page.locator('.table.flat .row.task', { hasText: 'Clean gutters' }).locator('select[name=effort]')).toHaveValue('60');
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await openView(page, 'timeline');
   await expect(page.locator('.table.title-only')).toBeVisible();
   await expect(page.locator('select[name=effort]')).toHaveCount(0);

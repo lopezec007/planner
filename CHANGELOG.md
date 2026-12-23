@@ -6,6 +6,12 @@ shows these entries when a release is installed, so every release adds its
 own: a `## X.Y.Z (date)` line, then `### Changed` and `### Fixed` with one
 plain line per bullet.
 
+## 2.4.0 (2026-12-22)
+
+### Changed
+- An item in Backlog with a start date moves to To-Do by itself on that date (the server's date). One put back into Backlog on or after its start date stays there until the date is moved to a later day.
+- Nested, Flat, Wide, Narrow, Columns, the number of columns and History are in one View menu at the end of the title bar, so the title bar's controls fit on one line with the views on a window about 1260 pixels wide or more (it was about 1440), which leaves room for a few pinned bookmarks on a smaller screen.
+
 ## 2.3.0 (2026-12-16)
 
 ### Changed

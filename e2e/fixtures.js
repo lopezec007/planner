@@ -101,6 +101,24 @@ export async function addRow(page, type) {
   await page.locator(`#btn-new-${type}`).click();
 }
 
+// The View menu at the end of the title bar (static/js/viewmenu.js) holds
+// Nested | Flat, Wide | Narrow | Columns, the number of columns and History.
+// Its controls are in the page while it is shut (their state can be read),
+// but have to be shown to be clicked; a choice shuts it again.
+
+export async function openViewMenu(page) {
+  const panel = page.locator('#view-panel');
+  if (!(await panel.isVisible())) await page.locator('#btn-view').click();
+  await expect(panel).toBeVisible();
+}
+
+/** Click one of the View menu's buttons ('#btn-flat', '#btn-history', ...). */
+export async function pickView(page, selector) {
+  await openViewMenu(page);
+  await page.locator(selector).click();
+  await expect(page.locator('#view-panel')).toBeHidden();
+}
+
 // The Filters panel. There are no filter buttons beside it any more (the
 // Active, Backlog and Ideas templates of earlier versions): a test that
 // wants those filters sets them here, as a user would.

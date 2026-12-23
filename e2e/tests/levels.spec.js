@@ -1,4 +1,4 @@
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, pickView } from '../fixtures.js';
 
 // Urgency and importance values can be described in Settings; the text shows
 // on mouseover of the value in the table (Nested and Flat) and of the axis
@@ -85,7 +85,7 @@ test('the table shows a value\'s description on mouseover, in Nested and Flat', 
   } finally {
     await request.patch(`/api/items/${gutters.id}`, { data: { urgency: 7 } });
   }
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('.table')).toHaveClass(/flat/);
   await expect(row().locator('input[name=importance]')).toHaveAttribute('title', 'Importance 4: Nice to have');
 });

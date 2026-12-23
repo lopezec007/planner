@@ -1,4 +1,4 @@
-import { test, expect, openView, prefsOf, closedDaysAgo } from '../fixtures.js';
+import { test, expect, openView, prefsOf, closedDaysAgo, pickView } from '../fixtures.js';
 
 // Done and cancelled items closed longer ago than Settings keeps them
 // ("Keep done and cancelled items for N days", 14 by default) are left out
@@ -66,11 +66,11 @@ test('History is off by default; with the filters cleared old closed items are l
   await page.locator(`.row.parent[data-id="${ids.old}"] .caret`).click();
 
   // Flat.
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('.table')).toHaveClass(/flat/);
   await expect(row(page, 'R Recent task')).toBeVisible();
   await expect(row(page, 'R Old task')).toHaveCount(0);
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
 
   // Search results.
   await page.locator('#search-text').fill('R Old');
@@ -80,6 +80,7 @@ test('History is off by default; with the filters cleared old closed items are l
   await expect(byId(page, ids.recent)).toBeVisible();
   await expect(byId(page, ids.old)).toBeVisible(); // its parent, above it
   await page.locator('#search-text').fill('');
+  await expect(row(page, 'R Open task')).toBeVisible(); // the search box's redraw is done (a click during it is lost)
 
   // Other filters too: the Done status alone.
   await page.locator('#btn-filters').click();
@@ -114,7 +115,7 @@ test('the Timeline, the Matrix and the dependency picker leave them out as well'
 
 test('History shows everything, in every view, and is remembered', async ({ page, request }) => {
   await page.goto('/#/all');
-  await history(page).click();
+  await pickView(page, '#btn-history');
   await expect(history(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(history(page)).toHaveClass(/active/);
   for (const id of [ids.oldTask, ids.oldEffort, ids.ancient, ids.ancientTask]) await expect(byId(page, id)).toBeVisible();
@@ -133,7 +134,7 @@ test('History shows everything, in every view, and is remembered', async ({ page
   await expect(row(page, 'R Recent task')).toBeVisible();
   await expect(row(page, 'R Old task')).toHaveCount(0);
   // Off again.
-  await history(page).click();
+  await pickView(page, '#btn-history');
   await expect(history(page)).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => (await prefsOf(request)).history).toBe('0');
 });
@@ -155,7 +156,7 @@ test('the window is the setting: a longer one brings them back, 0 leaves every c
   await expect(row(page, 'Fix fence post')).toHaveCount(0);
   await expect(row(page, 'R Open task')).toBeVisible();
   await expect(history(page)).toHaveAttribute('title', /History is off: done and cancelled items are left out/);
-  await history(page).click();
+  await pickView(page, '#btn-history');
   await expect(row(page, 'R Recent task')).toBeVisible();
   await expect(byId(page, ids.ancientTask)).toBeVisible();
 });

@@ -1,4 +1,4 @@
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, pickView, openViewMenu } from '../fixtures.js';
 
 // The "Columns" width choice: on a window wide enough for two or more copies
 // of the table, the rows continue in further columns beside the first (one
@@ -36,7 +36,7 @@ test('Columns lays the table out in side-by-side columns on a very wide window, 
   const nParents = await page.locator('.row.parent').count();
   const nTasks = await page.locator('.row.task').count();
 
-  await page.locator('#btn-multicol').click();
+  await pickView(page, '#btn-multicol');
   await expect(page.locator('#btn-multicol')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#btn-wide')).toHaveAttribute('aria-pressed', 'false');
   const table = page.locator('.table');
@@ -146,13 +146,13 @@ test('Columns lays the table out in side-by-side columns on a very wide window, 
   await expect(page.locator('.table')).toHaveClass(/multicol/);
 
   // Narrow and Wide leave it.
-  await page.locator('#btn-narrow').click();
+  await pickView(page, '#btn-narrow');
   await expect(page.locator('.table')).not.toHaveClass(/multicol/);
   await expect(page.locator('.table-wrap')).toHaveClass(/constrained/);
-  await page.locator('#btn-multicol').click();
+  await pickView(page, '#btn-multicol');
   await expect(page.locator('.table')).toHaveClass(/multicol/);
   await expect(page.locator('.table-wrap')).not.toHaveClass(/constrained/);
-  await page.locator('#btn-wide').click();
+  await pickView(page, '#btn-wide');
   await expect(page.locator('.table')).not.toHaveClass(/multicol/);
   await expect(page.locator('.row.header')).toHaveCount(1);
   expect(errors).toEqual([]);
@@ -162,11 +162,12 @@ test('the number of columns can be fixed beside the Width group: Auto, or 2 to 6
   await page.setViewportSize({ width: 5200, height: 900 });
   await page.goto('/#/all');
   await expect(page.locator('#multicol-count')).toHaveCount(0); // only while Columns is on
-  await page.locator('#btn-multicol').click();
+  await pickView(page, '#btn-multicol');
   const count = page.locator('#multicol-count');
   await expect(count).toHaveValue('auto');
   expect(await count.locator('option').allTextContents()).toEqual(['Auto', '2 columns', '3 columns', '4 columns', '5 columns', '6 columns']);
   await expect(page.locator('.table')).toHaveAttribute('data-table-cols', '3'); // as many as fit comfortably
+  await openViewMenu(page);
   await count.selectOption('2');
   await expect(page.locator('.table')).toHaveAttribute('data-table-cols', '2');
   await expect(page.locator('.table-head > .row.header')).toHaveCount(2);
@@ -179,6 +180,7 @@ test('the number of columns can be fixed beside the Width group: Auto, or 2 to 6
   // columns of 1390px would need 7000px; here each gets ~1027px).
   const cellWidths = () => page.locator('.table-body .row.task').first().locator('> div').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
   const full = await cellWidths();
+  await openViewMenu(page);
   await page.locator('#multicol-count').selectOption('5');
   await expect(page.locator('.table')).toHaveAttribute('data-table-cols', '5');
   await expect(page.locator('.table-head > .row.header')).toHaveCount(5);
@@ -193,6 +195,7 @@ test('the number of columns can be fixed beside the Width group: Auto, or 2 to 6
   expect(spill).toBe(0);
   expect(await lefts(page.locator('.table-body .row.parent'))).toHaveLength(5);
   // Past the squeeze limit (60%), as many as fit: 6 columns need 834px each, more than 5200px gives.
+  await openViewMenu(page);
   await page.locator('#multicol-count').selectOption('6');
   await expect(page.locator('.table')).toHaveAttribute('data-table-cols', '6');
   await page.setViewportSize({ width: 4200, height: 900 });
@@ -205,13 +208,14 @@ test('the number of columns can be fixed beside the Width group: Auto, or 2 to 6
   await expect(page.locator('.table')).not.toHaveAttribute('data-table-scale', /.*/);
   await expect(page.locator('#multicol-count')).toHaveValue('6');
   await page.setViewportSize({ width: 5200, height: 900 });
+  await openViewMenu(page);
   await page.locator('#multicol-count').selectOption('auto');
   await expect(page.locator('.table')).toHaveAttribute('data-table-cols', '3');
   await expect(page.locator('.table')).not.toHaveAttribute('data-table-scale', /.*/);
   // Gone again with Wide; the Timeline view has no such control.
-  await page.locator('#btn-wide').click();
+  await pickView(page, '#btn-wide');
   await expect(page.locator('#multicol-count')).toHaveCount(0);
-  await page.locator('#btn-multicol').click();
+  await pickView(page, '#btn-multicol');
   await openView(page, 'timeline');
   await expect(page.locator('#multicol-count')).toHaveCount(0);
 });
@@ -219,14 +223,14 @@ test('the number of columns can be fixed beside the Width group: Auto, or 2 to 6
 test('the headers of a multi-column table stay pinned where they rest while the page scrolls, in Nested and Flat', async ({ page }) => {
   await page.setViewportSize({ width: 3400, height: 320 });
   await page.goto('/#/all');
-  await page.locator('#btn-multicol').click();
+  await pickView(page, '#btn-multicol');
   await expect(page.locator('.table')).toHaveClass(/multicol/);
   const edges = () => page.evaluate(() => ({
     bar: document.querySelector('.topbar').getBoundingClientRect().bottom,
     tops: [...document.querySelectorAll('.table-head > .row.header')].map((h) => h.getBoundingClientRect().top),
   }));
   for (const layout of ['nested', 'flat']) {
-    await page.locator(`#btn-${layout}`).click();
+    await pickView(page, `#btn-${layout}`);
     await expect(page.locator('.table')).toHaveClass(/multicol/);
     await page.evaluate(() => document.querySelector('main').scrollTo(0, 0));
     const rest = await edges();
@@ -244,8 +248,8 @@ test('the headers of a multi-column table stay pinned where they rest while the 
 test('Flat in several columns: tasks only, the rules between rows kept, an expanded row stays with its task', async ({ page }) => {
   await page.setViewportSize(WIDE);
   await page.goto('/#/all');
-  await page.locator('#btn-flat').click();
-  await page.locator('#btn-multicol').click();
+  await pickView(page, '#btn-flat');
+  await pickView(page, '#btn-multicol');
   const table = page.locator('.table');
   await expect(table).toHaveClass(/flat/);
   await expect(table).toHaveClass(/multicol/);
@@ -270,7 +274,7 @@ test('Flat in several columns: tasks only, the rules between rows kept, an expan
 test('rows can be edited, added and dragged between columns', async ({ page, request }) => {
   await page.setViewportSize(WIDE);
   await page.goto('/#/all');
-  await page.locator('#btn-multicol').click();
+  await pickView(page, '#btn-multicol');
   await expect(page.locator('.table')).toHaveClass(/multicol/);
   const parentsOrder = () => page.locator('.table-body .row.parent .title-text').allTextContents();
   const before = await parentsOrder();

@@ -1,4 +1,4 @@
-import { test, expect, become, asSam, users, prefsOf, resetPrefs, openView } from '../fixtures.js';
+import { test, expect, become, asSam, users, prefsOf, resetPrefs, openView, pickView } from '../fixtures.js';
 
 // Who is using Planner: whoever is logged in to the portal (here, whoever the
 // instance was started as: Evan, and Sam on the second one). There is no
@@ -16,7 +16,7 @@ test('the page is the logged-in user\'s; preferences follow the user across relo
     // Evan picks Timeline and Flat: both go to the server.
     await openView(page, 'timeline');
     await expect(page.locator('.timeline-canvas')).toBeVisible();
-    await page.locator('#btn-flat').click();
+    await pickView(page, '#btn-flat');
     await expect(page.locator('.table.items')).toHaveClass(/flat/);
     await expect.poll(() => prefsOf(request)).toMatchObject({ view: 'timeline', flat: '1' });
     // Nothing about them is kept in the browser.
@@ -42,7 +42,7 @@ test('the page is the logged-in user\'s; preferences follow the user across relo
     await expect(page.locator('#user-menu')).toHaveText('Sam');
     await expect(page).toHaveURL(/#\/table$/);
     await expect(page.locator('.table.items')).not.toHaveClass(/flat/);
-    await page.locator('#btn-narrow').click();
+    await pickView(page, '#btn-narrow');
     await expect.poll(() => prefsOf(asSam(request))).toMatchObject({ view: 'table', flat: '0', narrow: '1' });
     expect((await prefsOf(request)).narrow).toBe('0'); // Evan untouched
 

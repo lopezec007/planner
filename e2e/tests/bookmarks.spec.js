@@ -1,4 +1,4 @@
-import { test, expect, become, asSam, prefsOf, clearBookmarks, openView, expectTemplate } from '../fixtures.js';
+import { test, expect, become, asSam, prefsOf, clearBookmarks, openView, expectTemplate, pickView } from '../fixtures.js';
 
 // Bookmarked views (bookmarks.js): the toolbar's Bookmarks menu saves the
 // view as it is (view, filters, search, Nested or Flat, sort, columns,
@@ -30,9 +30,9 @@ test.afterEach(async ({ request }) => { await clearBookmarks(asSam(request)); })
 test('save the view as it is, change everything, and get it back from the menu', async ({ page, request }) => {
   await page.goto('/#/backlog');
   await expectTemplate(page, 'backlog');
-  await page.locator('#btn-flat').click();
-  await page.locator('#btn-history').click();
-  await page.locator('#btn-narrow').click();
+  await pickView(page, '#btn-flat');
+  await pickView(page, '#btn-history');
+  await pickView(page, '#btn-narrow');
   await page.locator('#search-text').fill('mower');
   await openView(page, 'timeline');
   await expect(button(page)).not.toHaveClass(/active/);
@@ -48,9 +48,9 @@ test('save the view as it is, change everything, and get it back from the menu',
   // Change all of it.
   await openView(page, 'table');
   await page.goto('/#/active');
-  await page.locator('#btn-nested').click();
-  await page.locator('#btn-history').click();
-  await page.locator('#btn-wide').click();
+  await pickView(page, '#btn-nested');
+  await pickView(page, '#btn-history');
+  await pickView(page, '#btn-wide');
   await page.locator('#search-text').fill('');
   await expect(button(page)).not.toHaveClass(/active/);
 
@@ -178,10 +178,10 @@ test('a bookmark saved in one tab shows in another\'s menu at once', async ({ pa
 
 test('a pinned bookmark sits after the Bookmarks button, one click away', async ({ page, request }) => {
   await page.goto('/#/backlog');
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await save(page, 'Backlog, flat');
   await page.goto('/#/active');
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await openView(page, 'matrix');
   await save(page, 'Active on the matrix');
   await expect(pins(page)).toHaveCount(0);
@@ -222,7 +222,7 @@ test('a pinned bookmark sits after the Bookmarks button, one click away', async 
   await expectTemplate(page, 'active');
   await expect(pins(page).nth(1)).toHaveClass(/active/);
   // The view changed by hand is no longer the bookmark.
-  await page.locator('#btn-history').click();
+  await pickView(page, '#btn-history');
   await expect(pins(page).nth(1)).not.toHaveClass(/active/);
   await pins(page).nth(1).click();
   await expect(page.locator('#btn-history')).toHaveAttribute('aria-pressed', 'false');

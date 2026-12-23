@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	burrowtest "github.com/lopezec007/burrow/testdb"
@@ -1045,4 +1047,87 @@ func TestScratch(t *testing.T) {
 	if _, err := s.SetGlobalScratch(ctx, "a\x00b"); !errors.As(err, &ve) {
 		t.Fatalf("NUL: %v", err)
 	}
+}
+
+func TestStartDueMovesBacklogToTodoOnTheStartDate(t *testing.T) {
+	s := openTest(t)
+	now := time.Now()
+	day := func(n int) *string { return str(now.AddDate(0, 0, n).Format("2006-01-02")) }
+	status := func(id int64) string {
+		t.Helper()
+		it, err := s.GetItem(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *it.Status
+	}
+	startDue := func(at time.Time, want ...int64) {
+		t.Helper()
+		got, err := s.StartDue(ctx, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("StartDue moved %v, want %v", got, want)
+		}
+	}
+	p := mustCreate(t, s, TypeProject, Patch{Title: str("P"), Status: str(StatusBacklog), StartDate: day(1)})
+	task := func(title, st string, start *string) *Item {
+		return mustCreate(t, s, TypeTask, Patch{Title: str(title), ParentID: i64(p.ID), Status: str(st), StartDate: start})
+	}
+	tomorrow := task("starts tomorrow", StatusBacklog, day(1))
+	late := task("put into Backlog after its start date", StatusBacklog, day(-1))
+	today := task("put into Backlog on its start date", StatusBacklog, day(0))
+	undated := task("no start date", StatusBacklog, nil)
+	idea := task("an idea", StatusIdea, day(1))
+	gone := task("deleted", StatusBacklog, day(1))
+	if err := s.DeleteItem(ctx, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	// In Backlog for ten days, and its start date went by while nothing was looking.
+	missed := task("missed", StatusBacklog, day(-1))
+	exec(t, s, `UPDATE Status_History SET Changed_UTC = Changed_UTC - interval '10 days' WHERE Item_ID = $1`, missed.ID)
+
+	// Today: only the one whose day was missed.
+	startDue(now, missed.ID)
+	startDue(now)
+	if status(missed.ID) != StatusTodo || status(tomorrow.ID) != StatusBacklog || status(p.ID) != StatusBacklog {
+		t.Fatalf("statuses today: missed %s, tomorrow %s, project %s", status(missed.ID), status(tomorrow.ID), status(p.ID))
+	}
+	// Tomorrow: the project and the task that start then. What was put into
+	// Backlog on or after its start date stays, as does everything else.
+	startDue(now.AddDate(0, 0, 1), p.ID, tomorrow.ID)
+	startDue(now.AddDate(0, 0, 1))
+	for id, want := range map[int64]string{
+		p.ID: StatusTodo, tomorrow.ID: StatusTodo, late.ID: StatusBacklog, today.ID: StatusBacklog,
+		undated.ID: StatusBacklog, idea.ID: StatusIdea,
+	} {
+		if got := status(id); got != want {
+			t.Errorf("item %d is %s, want %s", id, got, want)
+		}
+	}
+	if n := count(t, s, `SELECT count(*) FROM Items i JOIN Statuses st ON st.ID = i.Status_ID WHERE i.ID = $1 AND st.Name = 'backlog'`, gone.ID); n != 1 {
+		t.Error("the deleted item was moved")
+	}
+	// The move is in the history, like any change of status.
+	h, err := s.History(ctx, tomorrow.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h) != 2 || h[0].Status != StatusBacklog || h[1].Status != StatusTodo {
+		t.Fatalf("history: %+v", h)
+	}
+	// Back into Backlog: it stays, until its start date is moved to a later day and that day comes.
+	if _, err := s.UpdateItem(ctx, tomorrow.ID, Patch{Status: str(StatusBacklog)}); err != nil {
+		t.Fatal(err)
+	}
+	// (That happened the day it was moved, tomorrow, by the clock these calls are given.)
+	exec(t, s, `UPDATE Status_History SET Changed_UTC = Changed_UTC + interval '36 hours'
+		WHERE ID = (SELECT max(ID) FROM Status_History WHERE Item_ID = $1)`, tomorrow.ID)
+	startDue(now.AddDate(0, 0, 2))
+	if _, err := s.UpdateItem(ctx, tomorrow.ID, Patch{StartDate: day(4)}); err != nil {
+		t.Fatal(err)
+	}
+	startDue(now.AddDate(0, 0, 3))
+	startDue(now.AddDate(0, 0, 4), tomorrow.ID)
 }

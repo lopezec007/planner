@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures.js';
+import { test, expect, pickView } from '../fixtures.js';
 
 // Column sorting (headers clicked in order build a multi-column sort), the
 // Sort menu with its User-defined reset, "blocked items last" and "done /
@@ -147,7 +147,7 @@ test('done / cancelled items last sinks closed items, alone and below the blocke
 
 test('Flat sorts every task together and offers the Ongoing / Project column', async ({ page }) => {
   await page.goto('/#/all');
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(header(page, 'parent')).toHaveText(/Ongoing \/ Project/);
   await header(page, 'importance').click(); // descending across all parents
   const titles = await page.locator('.row.task .title-text').allTextContents();
@@ -159,49 +159,49 @@ test('Flat sorts every task together and offers the Ongoing / Project column', a
   await header(page, 'parent').click();
   await expect.poll(() => page.locator('.row.task.group-start').count()).toBeGreaterThan(3);
   // Leaving Flat sets that column aside: the table is unsorted and draggable again...
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await expect(page.locator('.table')).not.toHaveClass(/sorted/);
   await expect(page.locator('#sort-badge')).toHaveCount(0);
   await expect(page.locator('.drag-handle[draggable]').first()).toBeVisible();
   // ...and it comes back with Flat.
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(header(page, 'parent')).toHaveAttribute('aria-sort', 'ascending');
   await header(page, 'parent').click();
   await header(page, 'parent').click();
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await expect(page.locator('#sort-badge')).toHaveCount(0);
 });
 
 test('removing the last visible sort column outside Flat keeps the set-aside Ongoing / Project column', async ({ page }) => {
   await page.goto('/#/all');
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await header(page, 'parent').click();
   await header(page, 'urgency').click();
   await expect(page.locator('#sort-badge')).toHaveText('2');
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await expect(page.locator('#sort-badge')).toHaveText('1'); // Ongoing / Project set aside
   await header(page, 'urgency').click(); // ascending
   await header(page, 'urgency').click(); // off
   await expect(page.locator('#sort-badge')).toHaveCount(0);
   await expect(page.locator('.table')).not.toHaveClass(/sorted/);
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(header(page, 'parent')).toHaveAttribute('aria-sort', 'ascending'); // still there
   await expect(page.locator('#sort-badge')).toHaveText('1');
   // Flipping a visible column outside Flat keeps it too, in its place.
   await header(page, 'end').click();
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await header(page, 'end').click(); // descending
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(header(page, 'parent')).toHaveAttribute('aria-sort', 'ascending');
   await expect(header(page, 'end')).toHaveAttribute('aria-sort', 'descending');
   await expect(header(page, 'parent').locator('.sort-index')).toHaveText('1');
   // User-defined in the Sort menu clears everything, set-aside columns included.
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await page.locator('#btn-sort').click();
   await page.locator('#sort-panel input[name=sort-mode][value=user]').check();
   await page.keyboard.press('Escape');
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('#sort-badge')).toHaveCount(0);
   await expect(header(page, 'parent')).toHaveAttribute('aria-sort', 'none');
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
 });

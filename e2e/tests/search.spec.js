@@ -1,4 +1,4 @@
-import { test, expect, openFilters, filterStatuses, startingFilters, expectStatuses, expectTemplate, prefsOf, openView } from '../fixtures.js';
+import { test, expect, openFilters, filterStatuses, startingFilters, expectStatuses, expectTemplate, prefsOf, openView, pickView } from '../fixtures.js';
 
 // Local-date helper matching the seed script's `today N` (server and browser share a clock here).
 function ymd(offset) {
@@ -294,14 +294,14 @@ test('Filters narrow to the Ongoing and Project rows picked, any number of them,
   await page.locator('#search-text').fill('');
   await expect(parents(page)).toHaveCount(2);
   // Flat: the tasks of those two and no others; the Timeline and the Matrix list the same.
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('.table.items.flat')).toBeVisible();
   expect(await tasks(page).count()).toBe(shown - 2);
   expect(await parentsOfTasks()).toEqual(picked);
   await openView(page, 'matrix');
   expect(await parentsOfTasks()).toEqual(picked);
   await openView(page, 'table');
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   // Remembered across a reload.
   await page.goto('/#/');
   await page.reload();

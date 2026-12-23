@@ -1,4 +1,4 @@
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, pickView } from '../fixtures.js';
 
 // Icon toolbar with tooltips, tiny sort-position badges, hidable columns,
 // the firm-date pin, attachments beside the dependencies, key-only
@@ -10,7 +10,7 @@ const byTitle = async (request, title) => (await (await request.get('/api/items'
 test('toolbar buttons are icons with mouseover descriptions and accessible names', async ({ page }) => {
   await page.goto('/#/all');
   for (const [id, name] of [['btn-expand-all', 'Expand all'], ['btn-collapse-all', 'Collapse all'],
-    ['btn-filters', 'Filters'], ['btn-search-clear', 'Clear'], ['btn-sort', 'Sort'], ['btn-columns', 'Columns'], ['btn-colors', 'Colours'],
+    ['btn-filters', 'Filters'], ['btn-search-clear', 'Clear'], ['btn-sort', 'Sort'], ['btn-columns', 'Columns'], ['btn-colors', 'Colours'], ['btn-view', 'View'],
     ['btn-nested', 'Nested'], ['btn-flat', 'Flat'], ['btn-wide', 'Wide'], ['btn-narrow', 'Narrow']]) {
     const b = page.locator(`#${id}`);
     await expect(b).toHaveAttribute('aria-label', name);
@@ -39,7 +39,7 @@ test('toolbar buttons are icons with mouseover descriptions and accessible names
   expect(await lines()).toBe(1);
   expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(60);
   // A narrower window gives them the line under it: two lines, no more.
-  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.setViewportSize({ width: 1100, height: 900 });
   await expect(page.locator('.topbar')).toHaveClass(/stacked/);
   expect(await lines()).toBe(2);
   expect(await page.locator('.topbar').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(100);
@@ -107,13 +107,13 @@ test('columns can be hidden and shown from the Columns menu, per user, and the d
   await expect(page.locator('.row.header [data-sort="owner"]')).toBeVisible();
   await expect(page.locator('.row.header [data-sort="key"]')).toBeVisible();
   // Flat adds the Ongoing / Project columns to the menu.
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await page.locator('#btn-columns').click();
   await page.locator('#columns-panel input[data-column=parent]').uncheck();
   await expect(page.locator('.row.header [data-sort="parent"]')).toHaveCount(0);
   await expect(page.locator('.row.task .parent-ref')).toHaveCount(0);
   await page.locator('#columns-panel input[data-column=parent]').check();
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await openView(page, 'timeline');
   await expect(page.locator('#btn-columns')).toBeDisabled();
   await openView(page, 'table');

@@ -615,6 +615,73 @@ func (s *Store) UpdateItem(ctx context.Context, id int64, p Patch) (*Item, error
 	return out, nil
 }
 
+// StartDue moves every live Backlog item whose start date has come to To-Do,
+// as if someone had changed its status then (the history gets its row), and
+// returns the ids of the items it moved.
+//
+// The day is now's, in now's time zone: the service has to decide when a day
+// begins for work nobody is looking at, and it goes by its own clock (the
+// machine's time zone). An item is due when its start date is today or
+// earlier and it has been in Backlog since before that date began. So one
+// put (back) into Backlog on or after its start date stays there, until its
+// start date is moved to a later day and that day comes; and the days the
+// service was not running are caught up on when it starts.
+func (s *Store) StartDue(ctx context.Context, now time.Time) ([]int64, error) {
+	var moved []int64
+	loc := now.Location()
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC) // a date, as dateArg passes one
+	err := s.write(ctx, func(tx pgx.Tx) error {
+		moved = nil
+		rows, err := tx.Query(ctx, `SELECT i.ID, i.Start_Date,
+				(SELECT h.Changed_UTC FROM Status_History h WHERE h.Item_ID = i.ID ORDER BY h.ID DESC LIMIT 1)
+			FROM Items i JOIN Statuses s ON s.ID = i.Status_ID
+			WHERE s.Name = $1 AND i.Deleted_UTC IS NULL AND i.Start_Date <= $2
+			ORDER BY i.ID`, StatusBacklog, today)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var start time.Time
+			var since *time.Time // UTC wall time
+			if err := rows.Scan(&id, &start, &since); err != nil {
+				return err
+			}
+			// When the start date begins, here.
+			begins := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, loc)
+			if since == nil || utcWall(*since).Before(begins) {
+				moved = append(moved, id)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		if len(moved) == 0 {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE Items SET Status_ID = (SELECT ID FROM Statuses WHERE Name = $1), Updated_UTC = UTC_Now()
+			WHERE ID = ANY($2::int[])`, StatusTodo, moved); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO Status_History (Item_ID, Status_ID)
+			SELECT x, (SELECT ID FROM Statuses WHERE Name = $1) FROM unnest($2::int[]) AS x ORDER BY x`, StatusTodo, moved)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return moved, nil
+}
+
+// utcWall reads a *_UTC column's value as the instant it names, whatever
+// location the driver gave it.
+func utcWall(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+}
+
 // deleteSet is what a soft delete does to a row: besides the stamp, the
 // owner and assignee are moved aside, so that a deleted item does not keep
 // the portal from deleting a user.

@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures.js';
+import { test, expect, pickView } from '../fixtures.js';
 
 // The Importance and Urgency cells open a dropdown of every value with its
 // description from Settings (cells.js levelList), by mouse or keyboard,
@@ -182,16 +182,16 @@ test('the new-row editor, Flat and the multi-column table have it too', async ({
   }).toEqual([9, 2]);
 
   // Flat.
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('.table')).toHaveClass(/flat/);
   await cell(page, 'urgency').click();
   await option(page, 3).click();
   await expect.poll(() => stored(request, 'urgency')).toBe(3);
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
 
   // Several columns side by side.
   await page.setViewportSize({ width: 3400, height: 900 });
-  await page.locator('#btn-multicol').click();
+  await pickView(page, '#btn-multicol');
   await expect(page.locator('.table')).toHaveClass(/multicol/);
   await cell(page, 'importance').click();
   await expect(list(page)).toBeVisible();

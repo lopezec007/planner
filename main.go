@@ -32,6 +32,10 @@
 // default $STATE_DIRECTORY/backups under systemd, else ./backups); if the
 // dump fails the schema is left alone and the service does not start.
 //
+// While it runs, the service moves each Backlog item to To-Do on the item's
+// start date (store.StartDue). Which day it is, it reads from the machine's
+// clock and time zone.
+//
 // The two subcommands are the installer's. `planner migrate` does what a
 // start does to the schema, and exits. `planner import-sqlite` copies the
 // data of a Planner 1.x SQLite file into the migrated, still empty schema,
@@ -74,8 +78,8 @@ var staticFS embed.FS
 // Version is the semantic version of this release and VersionDate the day it
 // was cut. build is the git description, set via -ldflags "-X main.build=...".
 const (
-	Version     = "2.3.0"
-	VersionDate = "2026-12-16"
+	Version     = "2.4.0"
+	VersionDate = "2026-12-22"
 )
 
 var build = "dev"
@@ -304,6 +308,9 @@ func serve() {
 	case !app.IsUnix(ln):
 		log.Printf("WARNING: listening on a TCP address without -dev-user: whatever can reach %s can claim to be any user. Behind the Burrow portal Planner listens on a unix socket (PLANNER_ADDR=unix:/run/planner/planner.sock)", ln.Addr())
 	}
+
+	// Backlog items move to To-Do on their start date, whoever is looking.
+	go srv.RunStartDue(ctx)
 
 	log.Printf("planner %s (%s) listening on %s (schema %s)", Version, build, *addr, *f.schema)
 	if err := app.Serve(ctx, ln, app.SecurityHeaders(mux)); err != nil {

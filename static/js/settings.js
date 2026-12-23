@@ -131,7 +131,7 @@ function closedDaysRow(ctx) {
     el('label', { for: 'setting-closed-days' }, 'Keep done and cancelled items for'),
     inp,
     el('span', {}, 'days'),
-    el('span', { class: 'settings-help' }, 'How long an item stays in view after it is marked done or cancelled (0: it leaves at once), whatever the filters; the History button in the toolbar shows the older ones too. It is also the window of the Active template. A number typed into the Filters panel\'s "or closed within" box is kept as it is, and can only narrow this while History is off.'));
+    el('span', { class: 'settings-help' }, 'How long an item stays in view after it is marked done or cancelled (0: it leaves at once), whatever the filters; History in the View menu of the title bar shows the older ones too. It is also the window of the Active template. A number typed into the Filters panel\'s "or closed within" box is kept as it is, and can only narrow this while History is off.'));
 }
 
 /** Effort options: the durations a task's Effort can be set to, as chips

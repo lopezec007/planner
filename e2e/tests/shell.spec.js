@@ -145,7 +145,7 @@ test('opening a panel of the toolbar leaves the title bar as it was laid out', a
     const bar = document.querySelector('.topbar'), tools = document.querySelector('#toolbar');
     return `${bar.classList.contains('stacked') ? 'stacked' : 'one line'}, bar ${bar.offsetHeight}px, controls ${tools.offsetHeight}px`;
   });
-  for (const [width, filters, want] of [[1500, '', /^one line, bar \d+px, controls 3\dpx$/], [1340, '{}', /^one line/], [1340, '', /^stacked, bar \d+px, controls 3\dpx$/], [1150, '', /^stacked, bar \d+px, controls 3\dpx$/]]) {
+  for (const [width, filters, want] of [[1500, '', /^one line, bar \d+px, controls 3\dpx$/], [1340, '{}', /^one line/], [1200, '', /^stacked, bar \d+px, controls 3\dpx$/], [1150, '', /^stacked, bar \d+px, controls 3\dpx$/]]) {
     await resetPrefs(page.request, { filters });
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/#/table');
@@ -210,7 +210,7 @@ test('on a phone the bar wraps onto lines of its own and nothing of it spills si
   const bar = await page.locator('.topbar').boundingBox();
   expect(bar.x).toBe(0);
   expect(bar.width).toBe(400);
-  for (const id of ['#btn-burrow', '.brand', '#nav a[href="#/matrix"]', '#btn-settings', '#user-menu', '#btn-new', '#btn-filters', '#btn-sort', '#btn-flat']) {
+  for (const id of ['#btn-burrow', '.brand', '#nav a[href="#/matrix"]', '#btn-settings', '#user-menu', '#btn-new', '#btn-filters', '#btn-sort', '#btn-view']) {
     const b = await page.locator(`.topbar ${id}`).boundingBox();
     expect(b.x, id).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width, id).toBeLessThanOrEqual(400);

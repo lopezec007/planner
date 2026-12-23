@@ -1,4 +1,4 @@
-import { test, expect, prefsOf, resetPrefs, expectTemplate, expectStatuses, filterStatuses } from '../fixtures.js';
+import { test, expect, prefsOf, resetPrefs, expectTemplate, expectStatuses, filterStatuses, pickView } from '../fixtures.js';
 
 // "Keep done and cancelled items for N days" (Settings, General): how long a
 // closed item stays in view. The filters a user starts with (the old Active
@@ -85,9 +85,9 @@ test('a number typed into the Filters panel is kept when the setting changes; th
   await expect(task(page, 'Fix fence post')).toHaveCount(0);
   await expect(task(page, 'Clean gutters')).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.locator('#btn-history').click();
+  await pickView(page, '#btn-history');
   await expect(task(page, 'Fix fence post')).toBeVisible();
-  await page.locator('#btn-history').click();
+  await pickView(page, '#btn-history');
   await expect(task(page, 'Fix fence post')).toHaveCount(0);
 
   // Typing the setting's value follows the setting again from then on.

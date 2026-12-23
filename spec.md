@@ -71,6 +71,12 @@ default, 0 to 365; 0 means closed items leave at once).  The filters a user star
 whenever it changes, as do stored filters that came from them; a number of days typed into the Filters
 panel's "or closed within" box is the user's own and is kept, unless it is the setting's value.
 
+An item in "Backlog" that has a start date moves to "To-Do" by itself on that date.  The server does this,
+whoever is or is not looking, and goes by its own clock and time zone for when the day begins; the change is in
+the item's status history like any other.  Only the arrival of the date does it: an item put (back) into
+"Backlog" on or after its start date stays there, until its start date is moved to a later day and that day
+comes.  If the server was not running on the day, it catches up when it starts.
+
 A project of status "Idea" can be thought of as "superbacklogged".  Both "Done" and "Cancelled" should be considered
 closed items for UI purposes.  There are no constraints on how statuses can be changed (i.e. no "workflows").
 
@@ -201,7 +207,11 @@ a caret at the far left of each "Ongoing"/"Project" row collapses its tasks (rem
 count shown after a collapsed parent's title is of the tasks that pass the current filters, and a second pair of
 buttons at the top collapses or expands the tasks of every parent at once.
 
-A "Nested / Flat" icon pair (next to the "Wide / Narrow / Columns" group, both like the view switch) chooses the layout:
+The last button of the title bar opens a "View" menu, which holds the layout, the table's width and History
+(see "Statuses" for what History shows), so that the title bar's controls fit on one line on a smaller window;
+a choice closes the menu.
+
+A "Nested / Flat" icon pair in the View menu (next to the "Wide / Narrow / Columns" group, both like the view switch) chooses the layout:
 "Flat" removes the "Ongoing"/"Project" rows and shows that information within each task row instead, in the column
 order: Ongoing/Project key, task key, Ongoing/Project title, task title, and then the remaining task columns.
 

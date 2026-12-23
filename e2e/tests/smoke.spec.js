@@ -1,4 +1,4 @@
-import { test, expect, prefsOf, startingFilters } from '../fixtures.js';
+import { test, expect, prefsOf, startingFilters, pickView } from '../fixtures.js';
 
 test('homepage shows hierarchy with supersede rule and highlighting', async ({ page }) => {
   const errors = [];
@@ -76,11 +76,11 @@ test('expand and collapse all parents show or hide every task; not in Flat', asy
   await expect(page.locator('.row.parent.collapsed')).toHaveCount(0);
   await expect.poll(async () => (await prefsOf(request)).collapsed).toBe('[]');
   // Flat has no parent rows: both buttons are disabled and say so.
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('#btn-expand-parents')).toBeDisabled();
   await expect(page.locator('#btn-collapse-parents')).toBeDisabled();
   await expect(page.locator('#btn-collapse-parents')).toHaveAttribute('title', /Flat/);
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await expect(page.locator('#btn-collapse-parents')).toBeEnabled();
 });
 

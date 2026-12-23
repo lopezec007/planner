@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -102,6 +103,46 @@ func (h *Hub) Subscribers() int {
 // publish records a change made by the request's client.
 func (s *Server) publish(r *http.Request, kind, scope string) {
 	s.hub.Publish(kind, scope, r.Header.Get(ClientHeader))
+}
+
+// startCheck is how often RunStartDue looks for Backlog items whose start
+// date has come: often enough that they move within a minute of midnight.
+const startCheck = time.Minute
+
+// StartDue moves the Backlog items whose start date has come to To-Do
+// (store.StartDue, by this machine's clock and time zone) and announces the
+// change, which no client made. It returns how many it moved.
+func (s *Server) StartDue(ctx context.Context, now time.Time) (int, error) {
+	moved, err := s.St.StartDue(ctx, now)
+	if err != nil {
+		return 0, err
+	}
+	if len(moved) > 0 {
+		s.hub.Publish(KindItems, "", "")
+	}
+	return len(moved), nil
+}
+
+// RunStartDue does StartDue now and then once a minute, until ctx is done:
+// the service runs it beside the listener. A check that fails (the database
+// is away) is logged and tried again at the next one.
+func (s *Server) RunStartDue(ctx context.Context) {
+	tick := time.NewTicker(startCheck)
+	defer tick.Stop()
+	for {
+		n, err := s.StartDue(ctx, time.Now())
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Printf("moving Backlog items to To-Do on their start date: %v", err)
+		case n > 0:
+			log.Printf("moved %d Backlog item(s) to To-Do: their start date has come", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // keepalive is how often an idle stream sends a comment so proxies and

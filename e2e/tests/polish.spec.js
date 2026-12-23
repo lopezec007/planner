@@ -1,4 +1,4 @@
-import { test, expect, become, asSam, prefsOf, resetPrefs, coreUsers, openView, addRow, expectTemplate, expectStatuses, filterStatuses } from '../fixtures.js';
+import { test, expect, become, asSam, prefsOf, resetPrefs, coreUsers, openView, addRow, expectTemplate, expectStatuses, filterStatuses, pickView } from '../fixtures.js';
 
 // Icon groups for Nested/Flat and Wide/Narrow, the Columns popover under its
 // button, the "+" buttons and layout of the dependencies and attachments
@@ -28,22 +28,22 @@ test('Nested/Flat and Wide/Narrow/Columns are icon groups like the view switch',
   await expect(page.locator('.group[aria-label=Width] button')).toHaveCount(3);
   await expect(page.locator('#btn-nested')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#btn-flat')).toHaveAttribute('aria-pressed', 'false');
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('.table')).toHaveClass(/flat/);
   await expect(page.locator('#btn-flat')).toHaveClass(/active/);
-  await page.locator('#btn-flat').click(); // already on: stays on
+  await pickView(page, '#btn-flat'); // already on: stays on
   await expect(page.locator('.table')).toHaveClass(/flat/);
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await expect(page.locator('.table')).not.toHaveClass(/flat/);
   await expect(page.locator('#btn-wide')).toHaveClass(/active/);
-  await page.locator('#btn-narrow').click();
+  await pickView(page, '#btn-narrow');
   await expect(page.locator('.table-wrap')).toHaveClass(/constrained/);
   await openView(page, 'matrix');
   await expect(page.locator('#btn-wide')).toBeDisabled();
   await expect(page.locator('#btn-narrow')).toBeDisabled();
   await expect(page.locator('#btn-narrow')).toHaveAttribute('title', /applies to the Table view/);
   await openView(page, 'table');
-  await page.locator('#btn-wide').click();
+  await pickView(page, '#btn-wide');
   await expect(page.locator('.table-wrap')).not.toHaveClass(/constrained/);
 });
 
@@ -56,13 +56,13 @@ test('Narrow slims the Owner and Assignee columns and gives the room to the titl
     return { ...Object.fromEntries(names.map((n, i) => [n, cells[i]])), table: Math.round(t.getBoundingClientRect().width), wrap: Math.round(t.parentElement.getBoundingClientRect().width) };
   });
   for (const layout of ['nested', 'flat']) {
-    await page.locator(`#btn-${layout}`).click();
-    await page.locator('#btn-wide').click();
+    await pickView(page, `#btn-${layout}`);
+    await pickView(page, '#btn-wide');
     await expect(page.locator('.table.items')).not.toHaveClass(/narrow/);
     const wide = await widths();
     expect(wide.owner).toBe(136);
     expect(wide.assignee).toBe(136);
-    await page.locator('#btn-narrow').click();
+    await pickView(page, '#btn-narrow');
     await expect(page.locator('.table.items')).toHaveClass(/narrow/);
     const narrow = await widths();
     expect(narrow.owner).toBe(96);
@@ -98,7 +98,7 @@ test('Narrow slims the Owner and Assignee columns and gives the room to the titl
   await row.locator('.user-pick[data-name=owner] .chip', { hasText: 'Eva' }).click(); // as it was
   await expect(row.locator('.chip-pick[data-name=owner]')).toHaveText('Eva');
   // Wide: the chips fit their cell, so nothing lies over the next one.
-  await page.locator('#btn-wide').click();
+  await pickView(page, '#btn-wide');
   await row.locator('.chip-pick[data-name=owner]').click();
   await expect(row.locator('.user-pick[data-name=owner]')).not.toHaveClass(/over/);
   await page.keyboard.press('Escape');

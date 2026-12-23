@@ -46,6 +46,8 @@ registerIcons({
   bookmark: '<path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z"/>',
   // A bookmark pinned to the title bar: a drawing pin (filled while it is).
   pin: '<path d="M5.5 2.5h5M6.5 2.5v4l-2 3h7l-2-3v-4M8 9.5V14"/>',
+  // The View menu (viewmenu.js): two sliders.
+  view: '<path d="M1.5 4.5h13M1.5 11.5h13"/><circle cx="5.5" cy="4.5" r="2" fill="currentColor" stroke="none"/><circle cx="10.5" cy="11.5" r="2" fill="currentColor" stroke="none"/>',
   // The scratch pad's button: a sheet of notes.
   scratch: '<rect x="2.5" y="1.5" width="11" height="13" rx="1.2"/><path d="M5.5 5.5h5M5.5 8.5h5M5.5 11.5h3"/>',
 });

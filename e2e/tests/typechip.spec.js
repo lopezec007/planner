@@ -1,4 +1,4 @@
-import { test, expect, openView } from '../fixtures.js';
+import { test, expect, openView, pickView } from '../fixtures.js';
 
 // Ongoing and Project keys are chips with a type glyph, so the two kinds of
 // parent are told apart even when both rows carry colours of their own. The
@@ -80,7 +80,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await expect(mRow().locator('.key .type-chip')).toHaveAttribute('data-chip-color', 'type');
     // The same chip in Flat's parent column and in the tooltips.
     await page.keyboard.press('Escape');
-    await page.locator('#btn-flat').click();
+    await pickView(page, '#btn-flat');
     await expectChip(tRow().locator('.key.parent-ref .type-chip'), own);
     await openView(page, 'matrix');
     const probe = await byTitle(request, 'Order countertops');
@@ -88,7 +88,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await expect(page.locator('.item-tip .tip-parent .type-chip')).toHaveCSS('background-color', rgb('#e15759'));
     await page.mouse.move(5, 5);
     await openView(page, 'table');
-    await page.locator('#btn-nested').click();
+    await pickView(page, '#btn-nested');
     await page.locator('#btn-colors').click();
     await page.locator('#colors-panel input[name=parent-colors][value=custom]').check();
     await expectChip(kRow().locator('.key .type-chip'), project); // back to the type colour
@@ -99,7 +99,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await page.keyboard.press('Escape');
 
     // Flat: the parent key column carries the chip; the task's own key stays plain.
-    await page.locator('#btn-flat').click();
+    await pickView(page, '#btn-flat');
     await expect(page.locator('.table')).toHaveClass(/flat/);
     await expectChip(tRow().locator('.key.parent-ref .type-chip'), project);
     await expectChip(page.locator('.row.task', { hasText: 'Clean gutters' }).locator('.key.parent-ref .type-chip'), ongoing);
@@ -111,7 +111,7 @@ test('Ongoing and Project keys are type-coloured chips with a glyph, in Nested, 
     await openView(page, 'timeline');
     await expect(page.locator('.table.flat.title-only')).toBeVisible();
     await expectChip(page.locator('.table.title-only .row.task', { hasText: 'Order countertops' }).locator('.key.parent-ref .type-chip'), project);
-    await page.locator('#btn-nested').click();
+    await pickView(page, '#btn-nested');
     await expect(page.locator('.table.title-only:not(.flat)')).toBeVisible();
     await expectChip(page.locator('.table.title-only .row.parent', { hasText: 'Kitchen remodel' }).locator('.key .type-chip'), project);
     await expectChip(page.locator('.table.title-only .row.parent', { hasText: 'Maintenance' }).locator('.key .type-chip'), ongoing);

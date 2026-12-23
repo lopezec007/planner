@@ -61,7 +61,7 @@
 
 /* Sort, Columns and Colours menus (js/sort.js, columns.js, colors.js):
    popovers like the filter panel, anchored under their button. */
-.sort-slot, .columns-slot, .colors-slot { display: flex; align-items: center; }
+.sort-slot, .columns-slot, .colors-slot, .view-slot { display: flex; align-items: center; }
 .toolbar .menu-wrap { position: relative; }
 .sort-panel {
   position: absolute; top: 100%; right: 0; margin-top: 4px; z-index: 20;
@@ -85,3 +85,10 @@
 .colors-panel .sort-order { gap: 4px; }
 .colors-note { margin: 0; color: var(--fg-muted); font-size: 12px; }
 .columns-all { align-self: flex-start; margin-top: 6px; font-size: 12px; padding: 2px 8px; }
+
+/* View menu (js/viewmenu.js): a row per choice, its name and what is chosen
+   above the icon buttons. */
+.view-panel { width: 250px; gap: 12px; }
+.view-row { display: flex; flex-direction: column; gap: 4px; }
+.view-current { margin-left: 6px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.view-controls { display: flex; align-items: center; gap: 8px; }

@@ -197,13 +197,14 @@ are the way back to 1.x.
    all left out shows on its own, as an empty parent does ("Hide Ongoing
    and Project rows with no matching tasks" drops it). Dependencies already recorded
    on such an item keep showing as keys. The **History** button (the clock
-   beside the Filters button; lit while on) brings them all back, in every
+   in the View menu at the end of the title bar, which is lit while History
+   is on) brings them all back, in every
    view, until it is turned off; it is off to start with and is remembered
    with your preferences. A number typed into "or closed within" can only
    narrow the window while History is off; with History on it applies as
    typed. The window you start with (the setting) is the setting's either way.
 
-   **Bookmarks** (the bookmark button after History) are views you name
+   **Bookmarks** (the bookmark button after the search box) are views you name
    and go back to: "Save current view as…" keeps the view (Table, Timeline
    or Matrix), the filters and the search text, Nested or Flat, the sort
    (with Blocked / Done last), the hidden columns, the width (Wide, Narrow,
@@ -295,14 +296,17 @@ are the way back to 1.x.
    parent row, moves it to that parent (in Flat a task only moves among its
    own parent's tasks). The ⇄ button on a task row moves it to another
    Ongoing or Project (it goes last there), through the same kind of
-   search box as the dependencies. The **Wide / Narrow / Columns** icons
+   search box as the dependencies. The **View** menu (the sliders at the end
+   of the title bar) holds the layout, the width and History, so that the
+   title bar's controls stay on one line on a smaller window. Its
+   **Wide / Narrow / Columns** icons
    choose the table's width: Wide uses the whole window, Narrow caps the
    width on very wide screens (and slims the Owner and Assignee columns,
    so the titles get more of it), and Columns continues the table in a second
    (third, ...) column beside the first whenever the window has room for
    more than one, each with its own header and with every Ongoing/Project
    kept whole in one column (on a narrower window it is the same as Wide;
-   hiding columns makes room for more). A dropdown beside the group then
+   hiding columns makes room for more). A dropdown beside the group (in the menu) then
    sets the number of columns: Auto (as many as fit comfortably) or 2 to
    6, for which the columns are squeezed to make room (down to about 60%
    of their width; past that, as many as fit). **Nested / Flat** next to

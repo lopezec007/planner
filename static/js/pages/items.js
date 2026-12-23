@@ -5,9 +5,9 @@
 //
 // The title bar holds the page's controls: the scratch pad's button, New (a
 // menu: Ongoing or Project), expand and collapse, the search box with the
-// Filters panel and the button that clears both, History, Bookmarks, how
-// many items match and the effort total, and the Sort, Columns and Colours
-// menus with the Nested | Flat and Wide | Narrow | Columns choices.
+// Filters panel and the button that clears both, Bookmarks, how many items
+// match and the effort total, and the Sort, Columns, Colours and View menus
+// (View: Nested | Flat, Wide | Narrow | Columns and History; viewmenu.js).
 //
 // Flat, the table width, collapsed parents, the sort order (and the
 // blocked-last and done-last switches), the filters, History, the Timeline
@@ -36,6 +36,7 @@ import { formatEffort, effortSums } from '../effort.js';
 import { reload, setRenderer } from '../core.js';
 import { closedDays, historyOn } from '../filters.js';
 import { renderBookmarksMenu } from '../bookmarks.js';
+import { renderViewMenu } from '../viewmenu.js';
 
 // UI state that is not a preference: open detail rows and the search filter
 // function, which survive re-renders and the change from one view to another.
@@ -150,18 +151,6 @@ export function mount(ctx, currentView) {
 
     const searchSlot = el('div', { class: 'search-slot' });
     toolbar.append(searchSlot);
-    // History: done and cancelled items closed longer ago than Settings keeps
-    // them are left out of every view (filters.js isRetained) until this is on.
-    const history = historyOn();
-    const days = closedDays();
-    const old = days === 0 ? 'done and cancelled items' : `done and cancelled items closed more than ${days === 1 ? '1 day' : `${days} days`} ago`;
-    toolbar.append(el('button', {
-      type: 'button', id: 'btn-history', class: history ? 'active' : '', 'aria-pressed': history ? 'true' : 'false', 'aria-label': 'History',
-      title: history
-        ? `History is on: done and cancelled items show however long ago they were closed. Click to leave out ${old}`
-        : `History is off: ${old} are left out (Settings: Keep done and cancelled items for). Click to show them all`,
-      onClick: () => { prefs.set('history', history ? '0' : '1'); render(); },
-    }, icon('clock')));
     // Bookmarks: named views to go back to (a menu).
     const bookmarksSlot = el('div', { class: 'bookmarks-slot' });
     toolbar.append(bookmarksSlot);
@@ -205,44 +194,30 @@ export function mount(ctx, currentView) {
       setTaskColors: (mode) => { prefs.set('task_colors', mode); render(); },
     });
 
-    // Choices as icon groups: Nested | Flat and Wide | Narrow | Columns (the
-    // width only applies to the Table view).
-    const pair = (label, choices, current, enabled, onPick) => {
-      const g = el('div', { class: 'group', role: 'group', 'aria-label': label });
-      for (const [value, id, name, hint] of choices) {
-        const on = current === value;
-        g.append(el('button', {
-          type: 'button', id, class: on && enabled ? 'active' : '', disabled: enabled ? null : true,
-          'aria-pressed': on ? 'true' : 'false', 'aria-label': name, title: hint, dataset: { [label.toLowerCase()]: value },
-          onClick: () => { if (!on) onPick(value); },
-        }, icon(value)));
-      }
-      return g;
-    };
-    toolbar.append(pair('Layout', [
-      ['nested', 'btn-nested', 'Nested', 'Nested: Ongoing and Project rows with their tasks beneath them'],
-      ['flat', 'btn-flat', 'Flat', 'Flat: tasks only, with their Ongoing/Project as columns'],
-    ], flat ? 'flat' : 'nested', true, (v) => { prefs.set('flat', v === 'flat' ? '1' : '0'); render(); }));
-    toolbar.append(pair('Width', [
-      ['wide', 'btn-wide', 'Wide', tableView ? 'Wide: the table uses the full width of the window' : 'Width applies to the Table view'],
-      ['narrow', 'btn-narrow', 'Narrow', tableView ? 'Narrow: constrain the table width on wide screens' : 'Width applies to the Table view'],
-      ['multicol', 'btn-multicol', 'Columns', tableView ? 'Columns: on a very wide window the table continues in a second (third, ...) column beside the first, as many as fit' : 'Width applies to the Table view'],
-    ], width, tableView, (v) => {
-      prefs.set('narrow', v === 'narrow' ? '1' : '0');
-      prefs.set('multicol', v === 'multicol' ? '1' : '0');
-      render();
-    }));
-    // How many columns (a preference), beside the Width group while Columns is on.
+    // View menu: Nested | Flat, Wide | Narrow | Columns (and how many) and
+    // History, behind one button so the bar keeps to one line.
+    // History: done and cancelled items closed longer ago than Settings keeps
+    // them are left out of every view (filters.js isRetained) until it is on.
+    const history = historyOn();
+    const days = closedDays();
+    const old = days === 0 ? 'done and cancelled items' : `done and cancelled items closed more than ${days === 1 ? '1 day' : `${days} days`} ago`;
     const columnCount = prefs.get('multicol_count');
-    if (width === 'multicol' && tableView) {
-      const sel = el('select', {
-        id: 'multicol-count', class: 'multicol-count', 'aria-label': 'Number of columns',
-        title: 'Number of columns: as many as fit the window comfortably, or a fixed number (the columns are squeezed to make room, down to about 60% of their width; past that, as many as fit)',
-        onChange: () => { prefs.set('multicol_count', sel.value); render(); },
-      }, el('option', { value: 'auto', selected: columnCount === 'auto' ? true : null }, 'Auto'));
-      for (let n = 2; n <= 6; n++) sel.append(el('option', { value: String(n), selected: columnCount === String(n) ? true : null }, `${n} columns`));
-      toolbar.append(sel);
-    }
+    const viewSlot = el('div', { class: 'view-slot' });
+    toolbar.append(viewSlot);
+    renderViewMenu(viewSlot, {
+      flat, width, tableView, columnCount, history,
+      historyHint: history
+        ? `History is on: done and cancelled items show however long ago they were closed. Click to leave out ${old}`
+        : `History is off: ${old} are left out (Settings: Keep done and cancelled items for). Click to show them all`,
+      setFlat: (on) => { prefs.set('flat', on ? '1' : '0'); render(); },
+      setWidth: (v) => {
+        prefs.set('narrow', v === 'narrow' ? '1' : '0');
+        prefs.set('multicol', v === 'multicol' ? '1' : '0');
+        render();
+      },
+      setColumnCount: (v) => { prefs.set('multicol_count', v); render(); },
+      setHistory: (on) => { prefs.set('history', on ? '1' : '0'); render(); },
+    });
 
     // ---- content: all items, narrowed by the search/filter criteria ----
     let currentGroups = allGroups();

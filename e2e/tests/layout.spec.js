@@ -1,4 +1,4 @@
-import { test, expect, confirm, openView, addRow } from '../fixtures.js';
+import { test, expect, confirm, openView, addRow, pickView } from '../fixtures.js';
 
 // Collapsible parents, the Flat layout, and undo (Ctrl+Z).
 
@@ -51,7 +51,7 @@ test('parents collapse their tasks with the caret, and the state survives a relo
 
 test('Flat shows tasks only, with the parent key and title as leading columns', async ({ page }) => {
   await page.goto('/#/all');
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('.table')).toHaveClass(/flat/);
   await expect(page.locator('.row.parent')).toHaveCount(0);
   const row = page.locator('.row.task', { hasText: 'Order countertops' });
@@ -75,7 +75,7 @@ test('Flat shows tasks only, with the parent key and title as leading columns', 
   await expect(page.locator('.table.flat.title-only')).toBeVisible();
   await expect(page.locator('.timeline-bar.parent')).toHaveCount(0);
   await openView(page, 'table');
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await expect(page.locator('.row.parent').first()).toBeVisible();
 });
 
@@ -169,7 +169,7 @@ test('in Flat a drag reorders within the parent only and never moves the task el
   const before = await order();
   const gutters = await byTitle(request, 'Clean gutters');
   await page.goto('/#/all');
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   await expect(page.locator('.table')).toHaveClass(/flat/);
   // Onto another parent's task: refused (no drop marker, nothing changes).
   await dragRow(page, page.locator('.row.task', { hasText: 'Clean gutters' }).locator('.drag-handle'), page.locator('.row.task', { hasText: 'Pay insurance' }));
@@ -183,7 +183,7 @@ test('in Flat a drag reorders within the parent only and never moves the task el
   await page.waitForTimeout(350);
   await page.keyboard.press('Control+z');
   await expect.poll(order).toEqual(before);
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
 });
 
 test('in Nested each parent and its tasks is a framed block of its own; Flat is one table with a heavier rule per group', async ({ page }) => {
@@ -219,7 +219,7 @@ test('in Nested each parent and its tasks is a framed block of its own; Flat is 
   expect(await page.locator('.row.header').evaluate((e) => getComputedStyle(e, '::before').borderBottomLeftRadius)).not.toBe('0px');
   expect(await page.locator('.row.header').evaluate((e) => getComputedStyle(e, '::before').borderBottomWidth)).toBe('1px');
   expect(await page.locator('.row.header').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
-  await page.locator('#btn-flat').click();
+  await pickView(page, '#btn-flat');
   expect(await sides(page.locator('.table'))).toEqual(['1px', '1px']); // Flat: one framed table
   expect(await sides(page.locator('.row.task', { hasText: 'Review budget' }))).toEqual(['0px', '0px']);
   const start = page.locator('.row.task', { hasText: 'Pay insurance' }); // first task of the second parent
@@ -227,7 +227,7 @@ test('in Nested each parent and its tasks is a framed block of its own; Flat is 
   expect(await width(start)).toBe('2px');
   expect(await gap(start)).toBe(0);
   expect(await width(page.locator('.row.task', { hasText: 'Review budget' }))).toBe('1px');
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
 });
 
 test('the collapsed task count follows the filters', async ({ page, request }) => {
@@ -261,7 +261,7 @@ test('the title bar and the header row stay put while the page scrolls, in every
     scrollY: document.querySelector('main').scrollTop,
   }));
   for (const layout of ['nested', 'flat']) {
-    await page.locator(`#btn-${layout}`).click();
+    await pickView(page, `#btn-${layout}`);
     for (const view of ['table', 'timeline', 'matrix']) {
       await openView(page, view);
       await expect(page.locator('.row[data-id]').first()).toBeVisible();
@@ -289,7 +289,7 @@ test('the title bar and the header row stay put while the page scrolls, in every
       expect(e.z).toBeLessThan(20); // under menus (20), the item tooltip (50) and the colour popover (60)
     }
   }
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await openView(page, 'table');
   // The table is not a scroll container (that would pin the header to it, not the window).
   expect(await page.locator('.table').evaluate((e) => getComputedStyle(e).overflowX)).toBe('visible');
@@ -316,7 +316,7 @@ test('the title bar and the header row stay put while the page scrolls, in every
     }, png.toString('base64'));
   };
   for (const [view, layout] of [['table', 'nested'], ['table', 'flat'], ['timeline', 'nested'], ['timeline', 'flat'], ['matrix', 'nested']]) {
-    await page.locator(`#btn-${layout}`).click();
+    await pickView(page, `#btn-${layout}`);
     await openView(page, view);
     await expect(page.locator('.row[data-id]').first()).toBeVisible();
     for (const y of [0, 7, 150, 300]) {
@@ -325,7 +325,7 @@ test('the title bar and the header row stay put while the page scrolls, in every
       expect(await gapColours(), `${view} ${layout} scrolled ${y}`).toBe(1);
     }
   }
-  await page.locator('#btn-nested').click();
+  await pickView(page, '#btn-nested');
   await openView(page, 'table');
   await page.evaluate(() => document.querySelector('main').scrollTo(0, 0));
 });
@@ -408,7 +408,7 @@ test('the table keeps its right border and a margin beside it on smaller screens
     await page.goto('/#/all');
     await expect(page.locator('.row.task', { hasText: 'Clean gutters' })).toBeVisible();
     for (const layout of ['nested', 'flat']) {
-      await page.locator(`#btn-${layout}`).click();
+      await pickView(page, `#btn-${layout}`);
       await expect(page.locator(`.table.items${layout === 'flat' ? '.flat' : ':not(.flat)'}`)).toBeVisible();
       // 1440px: the whole table is in the window, the same margin on both sides, nothing to scroll.
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -431,7 +431,7 @@ test('the table keeps its right border and a margin beside it on smaller screens
       }
     }
     // A wide window is as before: the columns at their full widths.
-    await page.locator('#btn-nested').click();
+    await pickView(page, '#btn-nested');
     await page.setViewportSize({ width: 1440, height: 900 });
     const status = () => page.locator('.row.task select[name=status]').first().evaluate((e) => e.parentElement.getBoundingClientRect().width);
     const squeezed = await status();
